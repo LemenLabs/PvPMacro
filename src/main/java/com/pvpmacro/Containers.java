@@ -5,8 +5,12 @@ import net.minecraft.world.item.ItemStack;
 import java.lang.reflect.Method;
 
 /**
- * NEW (1.1.0). Clicks in the player's own inventory (menu id 0, only used while no screen is open), shared by Auto Totem and Restock.
- * The click method is found by its parameters (int, int, int, ClickType, Player) so its name does not matter.
+ * Clicks in the player's own inventory (menu id 0, used while no screen is open).
+ * Shared by Auto Totem and Restock.
+ *
+ * The click method is found by its parameters (int, int, int, ClickType, Player)
+ * so its name does not matter across mapping changes.
+ *
  * Menu slots: 0-8 crafting/armor area, 9-35 main inventory, 36-44 hotbar, 45 offhand.
  */
 final class Containers {
@@ -18,26 +22,37 @@ final class Containers {
     private Containers() {}
 
     /** Inventory index (0-8 hotbar, 9-35 main) to menu slot number. */
-    static int menuSlotOfInventoryIndex(int invIndex) { return invIndex < 9 ? 36 + invIndex : invIndex; }
+    static int menuSlotOfInventoryIndex(int invIndex) {
+        return invIndex < 9 ? 36 + invIndex : invIndex;
+    }
 
     private static void find(Minecraft mc) {
         if (searched || mc.gameMode == null || mc.player == null) return;
         searched = true;
         for (Method m : mc.gameMode.getClass().getMethods()) {
             Class<?>[] t = m.getParameterTypes();
-            if (t.length == 5 && t[0] == int.class && t[1] == int.class && t[2] == int.class
-                    && t[3].isEnum() && t[3].getSimpleName().equals("ClickType") && t[4].isAssignableFrom(mc.player.getClass())) {
+            if (t.length == 5
+                    && t[0] == int.class
+                    && t[1] == int.class
+                    && t[2] == int.class
+                    && t[3].isEnum()
+                    && t[3].getSimpleName().equals("ClickType")
+                    && t[4].isAssignableFrom(mc.player.getClass())) {
                 click = m;
                 clickTypeClass = t[3];
                 PvpLog.info("container click method: " + m.getName());
                 return;
             }
         }
-        PvpLog.info("NO container click method (int,int,int,ClickType,Player) found on " + mc.gameMode.getClass().getName()
+        PvpLog.info("NO container click method (int,int,int,ClickType,Player) found on "
+                + mc.gameMode.getClass().getName()
                 + " - see the 'diag:' lines for what exists");
     }
 
-    /** One click: type is a ClickType name (PICKUP, SWAP, QUICK_MOVE ...), button as in vanilla (SWAP with 40 = swap with the offhand). */
+    /**
+     * One click. type is a ClickType name (PICKUP, SWAP, QUICK_MOVE ...).
+     * button as in vanilla (SWAP with 40 = swap with the offhand).
+     */
     @SuppressWarnings({"unchecked", "rawtypes"})
     static boolean click(Minecraft mc, int menuSlot, int button, String type) {
         find(mc);

@@ -8,17 +8,23 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
 
 /**
- * NEW (1.0.5). Keeps a totem of undying in the offhand while switched on (keybind, off by default).
- * The offhand move uses names that could not be confirmed for 26.2, so it is done by reflection and logged:
- *   1) inventory click "swap with offhand" (ClickType.SWAP, button 40) - works for hotbar and inventory totems
- *   2) fallback, hotbar totems only: select the slot, send the swap-hands packet, select the old slot again
+ * Keeps a totem of undying in the offhand while switched on (keybind, off by default).
+ *
+ * Move order (fixed for main-inventory support):
+ *   1) Try ClickType.SWAP + button 40 (one click, works for hotbar and main inventory when reflection succeeds)
+ *   2) Fallback for ANY slot: three-click PICKUP sequence
+ *        - pick up the totem
+ *        - place it into the offhand
+ *        - put whatever was previously in the offhand back into the original slot
+ *   3) Last-resort hotbar-only: select the slot + SWAP_ITEM_WITH_OFFHAND packet
  */
 final class AutoTotem {
     private static int waited = 0;
     private static boolean warned = false;
+    private static int check = 0;
+    private static boolean reportedNone = false;
 
     private AutoTotem() {}
 
@@ -30,26 +36,38 @@ final class AutoTotem {
         Steps.msg(mc, "PvP Macro: auto totem " + (c.autoTotemEnabled ? "ON" : "OFF"));
     }
 
-    private static int check = 0;
-    private static boolean reportedNone = false;
-
     static void tick(Minecraft mc, boolean macroRunning) {
         if (mc.player == null || mc.gameMode == null) return;
-        if (check > 0 && --check == 0) {   // a few ticks after a move: tell the player what happened
+        if (check > 0 && --check == 0) {
             boolean ok = mc.player.getItemInHand(InteractionHand.OFF_HAND).is(Items.TOTEM_OF_UNDYING);
-            Steps.msg(mc, ok ? "PvP Macro: auto totem equipped" : "PvP Macro: auto totem sent a swap but the offhand is still not a totem");
+            Steps.msg(mc, ok
+                    ? "PvP Macro: auto totem equipped"
+                    : "PvP Macro: auto totem sent a swap but the offhand is still not a totem");
         }
         if (!Config.get().autoTotemEnabled || macroRunning || screenOpen(mc)) return;
+
         ItemStack off = mc.player.getItemInHand(InteractionHand.OFF_HAND);
-        if (off.is(Items.TOTEM_OF_UNDYING)) { waited = 0; reportedNone = false; return; }
-        if (!off.isEmpty() && !Config.get().autoTotemReplaceOffhand) { waited = 0; return; }
+        if (off.is(Items.TOTEM_OF_UNDYING)) {
+            waited = 0;
+            reportedNone = false;
+            return;
+        }
+        if (!off.isEmpty() && !Config.get().autoTotemReplaceOffhand) {
+            waited = 0;
+            return;
+        }
+
         int slot = findTotem(mc);
         if (slot < 0) {
             waited = 0;
-            if (!reportedNone) { reportedNone = true; Steps.msg(mc, "PvP Macro: auto totem on, but no totem in your inventory"); }
+            if (!reportedNone) {
+                reportedNone = true;
+                Steps.msg(mc, "PvP Macro: auto totem on, but no totem in your inventory");
+            }
             return;
         }
         reportedNone = false;
+
         if (++waited <= Config.get().autoTotemDelayTicks) return;
         waited = 0;
         moveToOffhand(mc, slot);
@@ -57,7 +75,11 @@ final class AutoTotem {
     }
 
     static boolean screenOpen(Minecraft mc) {
-        try { return Reflect.field(mc, "screen") != null; } catch (ReflectiveOperationException e) { return false; }
+        try {
+            return Reflect.field(mc, "screen") != null;
+        } catch (ReflectiveOperationException e) {
+            return false;
+        }
     }
 
     /** Inventory index 0-8 = hotbar, 9-35 = main inventory. */
@@ -69,37 +91,63 @@ final class AutoTotem {
     }
 
     /**
-     * 1.1.0: inventory totems work too. First choice for ANY slot (hotbar or main inventory): one click in the inventory menu,
-     * ClickType.SWAP with button 40 (= swap with the offhand), through Containers. Fallback for hotbar totems only: select the slot,
-     * send the swap-hands packet, select the old slot again.
+     * Prefer SWAP 40 (one click). If that fails, use a three-click PICKUP sequence that works for
+     * both hotbar and main-inventory slots. Only if both fail and the slot is in the hotbar, fall
+     * back to the swap-hands packet.
      */
     private static void moveToOffhand(Minecraft mc, int invSlot) {
         int menuSlot = Containers.menuSlotOfInventoryIndex(invSlot);
+
+        // 1) Preferred: single SWAP with offhand (button 40)
         if (Containers.click(mc, menuSlot, 40, "SWAP")) {
-            PvpLog.info("auto totem: swapped inventory slot " + invSlot + " (menu slot " + menuSlot + ") with the offhand");
+            PvpLog.info("auto totem: SWAP inventory slot " + invSlot + " (menu " + menuSlot + ") with offhand");
             return;
         }
+
+        // 2) Robust fallback that works for main inventory as well as hotbar
+        if (moveByPickup(mc, menuSlot)) {
+            PvpLog.info("auto totem: PICKUP sequence for inventory slot " + invSlot + " (menu " + menuSlot + ")");
+            return;
+        }
+
+        // 3) Last resort – hotbar only
         if (invSlot < 9) {
             int prev = mc.player.getInventory().getSelectedSlot();
             SlotSync.select(mc, invSlot);
             boolean sent = sendSwapHands(mc);
             SlotSync.select(mc, prev);
             PvpLog.info("auto totem: swap-hands packet " + (sent ? "sent" : "NOT sent"));
-            if (!sent && !warned) { warned = true; Steps.msg(mc, "PvP Macro: auto totem cannot move items on this version (see the log)"); }
+            if (!sent && !warned) {
+                warned = true;
+                Steps.msg(mc, "PvP Macro: auto totem cannot move items on this version (see the log)");
+            }
         } else {
-            PvpLog.info("auto totem: no container click available for an inventory totem; put a totem in the hotbar");
-            if (!warned) { warned = true; Steps.msg(mc, "PvP Macro: auto totem needs the totem in your hotbar on this version (see the log)"); }
+            PvpLog.info("auto totem: all move methods failed for main-inventory totem at slot " + invSlot);
+            if (!warned) {
+                warned = true;
+                Steps.msg(mc, "PvP Macro: auto totem could not move a main-inventory totem (see the log)");
+            }
         }
     }
 
-    /** The container click method, found by its parameters (int, int, int, ClickType, Player) so its name does not matter. */
-    private static Method findClick(Object gameMode, Object player) {
-        for (Method m : gameMode.getClass().getMethods()) {
-            Class<?>[] t = m.getParameterTypes();
-            if (t.length == 5 && t[0] == int.class && t[1] == int.class && t[2] == int.class
-                    && t[3].getSimpleName().equals("ClickType") && t[4].isAssignableFrom(player.getClass())) return m;
+    /**
+     * Three-click PICKUP:
+     *   1. pick up the totem from its inventory/menu slot
+     *   2. place it into the offhand (menu slot 45)
+     *   3. if the cursor still holds the previous offhand item, put it back where the totem came from
+     */
+    private static boolean moveByPickup(Minecraft mc, int srcMenuSlot) {
+        if (!Containers.click(mc, srcMenuSlot, 0, "PICKUP")) return false;
+        if (!Containers.click(mc, Containers.OFFHAND_MENU_SLOT, 0, "PICKUP")) {
+            // try to put the totem back if the offhand click failed
+            Containers.click(mc, srcMenuSlot, 0, "PICKUP");
+            return false;
         }
-        return null;
+        // if something (previous offhand item) is still on the cursor, return it to the original slot
+        if (!Containers.cursorEmpty(mc)) {
+            Containers.click(mc, srcMenuSlot, 0, "PICKUP");
+        }
+        return true;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

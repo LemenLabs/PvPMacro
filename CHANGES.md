@@ -1,44 +1,41 @@
-# PvPMacro – updated source files (29 Nov 2026)
+# PvPMacro updates (29 Nov 2026)
 
-Replace these files in your existing repository.
+## What the menu screenshots show
 
-## Root cause of the log spam / broken AutoTotem + Restock
+**General tab**
+- Pause Attribute Swap / Log every step / Progress line — debug and behaviour toggles for the macro runner.
 
-Minecraft **26.2** renamed the inventory click API:
+**Presets tab**
+- Shows which preset is active, built-in layouts (Default, Bottom Row, Numpad, Clean Slate), and “Save current keys as new preset”.
+- This build improves it: select a preset to **preview** its bindings, then press **Apply** to load them for real (actual KeyMappings + options.txt).
 
-- Old: `ClickType` + method `(int, int, int, ClickType, Player)`
-- New: `ContainerInput` + `handleContainerInput(int, int, int, ContainerInput, Player)`
+## Fixes in this package
 
-The previous reflection never found a method, so every click returned false.
-That is exactly what the log showed:
+1. **Containers.java** — 26.2 API: uses `handleContainerInput` + `ContainerInput` (was looking for removed ClickType method).
+2. **AutoTotem.java** — main-inventory support via SWAP → PICKUP sequence; backoff to stop log spam.
+3. **fabric.mod.json** — Loader `>=0.19.3`.
+4. **Restock** — threshold is now **item count** (1–64, step 1), not percent. Label: “Restock below (items)”.
+5. **Manual Elytra Mace (chestplate mode)** — sequence is now:
+   equip chestplate (unequips elytra) → mace hit → re-equip elytra.
+   Toggle on **Timing** tab: `Elytra mace mode: packet | chestplate`.
+6. **Presets tab** — preview of keybinds, explicit Apply, rename/delete for custom presets.
+
+## Files to replace in your repo
 
 ```
-NO container click method (int,int,int,ClickType,Player) found on MultiPlayerGameMode
-diag: ... handleContainerInput(int,int,int,ContainerInput,Player)
-auto totem: all move methods failed for main-inventory totem at slot 18
+fabric.mod.json
+com/pvpmacro/Containers.java
+com/pvpmacro/AutoTotem.java
+com/pvpmacro/Config.java
+com/pvpmacro/Restock.java
+com/pvpmacro/MenuScreen.java
+com/pvpmacro/Combos.java
+com/pvpmacro/KeybindPanel.java
 ```
 
-## Files changed
+## After install
 
-### 1. `fabric.mod.json`
-- `"fabricloader": ">=0.19.3"` (was 0.20.1)
-
-### 2. `Containers.java`  ← critical fix
-- Looks for `handleContainerInput(..., ContainerInput, ...)` (and still accepts old ClickType if present)
-- Passes the real `player.containerMenu.containerId` instead of hard-coding 0
-- Same public API used by AutoTotem and Restock
-
-### 3. `AutoTotem.java`
-- Uses the fixed Containers
-- Main-inventory path: SWAP → PICKUP sequence → hotbar packet fallback
-- After a permanent failure, backs off 60 ticks so the log is not flooded
-
-## How to apply
-1. Copy the three files into the matching paths of your GitHub repo.
-2. Commit & push → GitHub Actions builds the JAR.
-3. Install the new JAR.
-
-## After this build, test
-1. Put a totem in main inventory (slot 9–35), enable Auto Totem → should equip to offhand.
-2. Put a stack of wind charges / arrows below half max → Restock should top it up.
-3. Open the mod menu (Right Shift) – if it still crashes, send the full crash report.
+1. Inventory → Restock below (items): set e.g. 32 (restock when stack has fewer than 32).
+2. Timing → Elytra mace mode: **chestplate** for the manual unequip/hit/re-equip sequence.
+3. Presets → click a preset to preview, then **Apply**.
+4. Auto totem with a totem only in main inventory.

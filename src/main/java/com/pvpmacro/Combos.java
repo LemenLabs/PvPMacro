@@ -130,8 +130,12 @@ public final class Combos {
             return List.of(abortWith("PvP Macro: elytra mace needs the elytra equipped"));
         }
         if ("chestplate".equalsIgnoreCase(c().elytraMaceMode)) {
-            return List.of(slot("chestplate", chestplate()), use(),
-                           slot("mace", MACE), attack());
+            // Manual sequence: chestplate on (elytra → hotbar) → mace hit → elytra back on
+            return List.of(
+                    slot("chestplate", chestplate()), use(),
+                    slot("mace", MACE), attack(),
+                    slot("elytra", item(Items.ELYTRA)), use()
+            );
         }
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("elytramaceattack")) {
             PvpLog.info("WARNING: the Elytra Mace Attack mod is installed; if its toggle is ON it also sends glide packets "

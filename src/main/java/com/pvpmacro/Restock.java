@@ -7,8 +7,8 @@ import net.minecraft.world.item.ItemStack;
 import java.lang.reflect.Method;
 
 /**
- * NEW (1.1.0). Restock: any STACKABLE item in the hotbar (and offhand) that drops below restockBelowPercent of its max stack
- * (default 50 = below half) is topped up from the biggest matching stack in the main inventory. One top-up per scan.
+ * Restock: any STACKABLE item in the hotbar (and offhand) that drops below restockBelowCount items
+ * (default 32) is topped up from the biggest matching stack in the main inventory. One top-up per scan.
  * Done with three clicks in the player's inventory menu: pick up the source stack, put it on the low stack (that merges up
  * to the max), put whatever is left back where it came from. Toggle with the Restock key or the menu (config restockEnabled).
  */
@@ -56,7 +56,8 @@ final class Restock {
         if (target.isEmpty()) return false;
         int max = target.getMaxStackSize();
         if (max <= 1) return false;                                              // not stackable
-        if (target.getCount() * 100 >= max * c.restockBelowPercent) return false; // not low enough
+        int threshold = Math.min(c.restockBelowCount, max);
+        if (target.getCount() >= threshold) return false; // not low enough
         if (ignored(target)) return false;
 
         int src = -1, best = 0;                                                  // biggest matching stack in the main inventory

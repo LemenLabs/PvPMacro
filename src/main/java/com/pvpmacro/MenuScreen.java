@@ -104,6 +104,7 @@ public class MenuScreen extends Screen {
                 r.add(ints("Pearl delay (straight)", () -> c.pearlCatchDelayTicks, v -> c.pearlCatchDelayTicks = v, 0, 40, 1));
                 r.add(ints("Pearl find wait", () -> c.pearlFindTicks, v -> c.pearlFindTicks = v, 1, 20, 1));
                 r.add(cycle("Elytra mace mode", () -> c.elytraMaceMode, v -> c.elytraMaceMode = v, "packet", "chestplate"));
+                // chestplate = Manual: equip chestplate (drop elytra) → mace hit → re-equip elytra + glide
                 break;
             case TAB_KEYBINDS:
                 r.addAll(KeybindPanel.keybindRows());
@@ -116,7 +117,7 @@ public class MenuScreen extends Screen {
                 r.add(toggle("Totem replaces offhand", () -> c.autoTotemReplaceOffhand, v -> c.autoTotemReplaceOffhand = v));
                 r.add(ints("Totem delay (ticks)", () -> c.autoTotemDelayTicks, v -> c.autoTotemDelayTicks = v, 0, 20, 1));
                 r.add(toggle("Restock", () -> c.restockEnabled, v -> c.restockEnabled = v));
-                r.add(ints("Restock below (%)", () -> c.restockBelowPercent, v -> c.restockBelowPercent = v, 5, 95, 5));
+                r.add(ints("Restock below (items)", () -> c.restockBelowCount, v -> c.restockBelowCount = v, 1, 64, 1));
                 r.add(toggle("Restock hotbar", () -> c.restockHotbar, v -> c.restockHotbar = v));
                 r.add(toggle("Restock offhand", () -> c.restockOffhand, v -> c.restockOffhand = v));
                 r.add(ints("Restock delay (ticks)", () -> c.restockDelayTicks, v -> c.restockDelayTicks = v, 1, 40, 1));

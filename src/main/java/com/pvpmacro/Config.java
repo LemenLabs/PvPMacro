@@ -50,7 +50,9 @@ public class Config {
     // ---- added in 1.1.0 ----
     public boolean autoTotemEnabled = false;     // auto totem on/off (also toggled by its key or the menu)
     public boolean restockEnabled = false;       // restock on/off
-    public int restockBelowPercent = 50;         // restock when a stackable hotbar/offhand stack is below this percent of its max stack (50 = below half)
+    public int restockBelowCount = 32;           // restock when a stackable hotbar/offhand stack has fewer than this many items (1–64, step 1)
+    /** @deprecated loaded from old configs only; migrated to restockBelowCount on load */
+    public int restockBelowPercent = 0;
     public boolean restockHotbar = true;         // restock hotbar stacks
     public boolean restockOffhand = true;        // restock the offhand stack
     public int restockDelayTicks = 6;            // pause after each top-up
@@ -104,7 +106,11 @@ public class Config {
             instance.progressInChat = false;
         }
         instance.configVersion = CURRENT_VERSION;   // 1.2.0: old bow boost keys in the file are simply dropped on the next save
-        instance.restockBelowPercent = Math.max(5, Math.min(95, instance.restockBelowPercent));
+        // migrate old percent → approximate count (50% of 64 ≈ 32)
+        if (instance.restockBelowCount <= 0 && instance.restockBelowPercent > 0) {
+            instance.restockBelowCount = Math.max(1, Math.min(64, instance.restockBelowPercent * 64 / 100));
+        }
+        instance.restockBelowCount = Math.max(1, Math.min(64, instance.restockBelowCount));
         instance.restockDelayTicks = Math.max(1, instance.restockDelayTicks);
         instance.restockCheckTicks = Math.max(2, instance.restockCheckTicks);
         if (instance.restockIgnore == null) instance.restockIgnore = new java.util.ArrayList<>();

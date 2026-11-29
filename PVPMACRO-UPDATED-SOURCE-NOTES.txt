@@ -1,0 +1,12 @@
+PvP Macro 1.3.0 source update
+================================
+
+Changes in this source archive:
+- Riptide Mace no longer searches for or swaps to a trident in the hotbar. The trident remains in the offhand; the macro selects a hotbar mace, sends one attack click, and lets MacroRunner restore the previously selected hotbar slot.
+- Elytra Mace now has a "manual" mode. It equips a chestplate from the hotbar, performs the mace hit, then re-equips the elytra returned to that hotbar slot. Existing "chestplate" config values are migrated to "manual". Packet mode remains the default.
+- Restock scans all 36 player-inventory slots for low stackable targets and can draw matching items from any other player-inventory slot.
+- Removed the arbitrary Bottom Row, Numpad, and Clean Slate built-in key presets. Default remains; user-created presets remain stored separately.
+- Renamed the menu option to "Restock inventory" to reflect its expanded scope.
+
+Important build note:
+This is an updated SOURCE JAR, not a compiled mod JAR. The supplied source and compiled JARs do not contain Gradle build files or dependency/mapping configuration, so a reproducible Minecraft 26.2 compile cannot be run from these two archives alone. The source archive has not been represented as compile-tested.

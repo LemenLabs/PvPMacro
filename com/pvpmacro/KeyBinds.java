@@ -1,0 +1,201 @@
+package com.pvpmacro;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * NEW (1.2.0). Every keybind of the mod (macros, auto totem, restock, cancel, menu) is registered here, once, as an ordinary Minecraft
+ * KeyMapping. That keeps Options > Controls working and keeps the keys saved in options.txt by the game itself, so there is a single source of
+ * truth: the menu's Keybinds tab and the presets just change those same KeyMappings and then save options.
+ * The KeyMapping calls that are not used anywhere else in this mod (setKey, saveString, resetMapping ...) go through Reflect, like the rest of
+ * the mod does for names that could not be confirmed for 26.2: if one is missing the menu says so and the log has the reason, the build is not affected.
+ */
+final class KeyBinds {
+    /** One keybind: its id (also the lang key suffix), the menu label, the default key and the registered mapping. */
+    static final class Entry {
+        final String id, label;
+        final int defaultKey;
+        KeyMapping mapping;
+        Entry(String id, String label, int defaultKey) { this.id = id; this.label = label; this.defaultKey = defaultKey; }
+    }
+
+    private static final List<Entry> ENTRIES = new ArrayList<>();
+
+    /** Key name Minecraft uses for "no key". */
+    static String unboundName() { return keyOf(GLFW.GLFW_KEY_UNKNOWN).getName(); }
+
+    // ------------------------------------------------------------------ built-in presets (name -> id -> GLFW key; an id that is missing uses its default)
+    private static final LinkedHashMap<String, Map<String, Integer>> BUILTIN = new LinkedHashMap<>();
+    private static final LinkedHashMap<String, String> BUILTIN_INFO = new LinkedHashMap<>();
+    static {
+        // Keep one safe factory preset. User-created presets are stored separately.
+        BUILTIN.put(PresetStore.DEFAULT, Map.of());
+        BUILTIN_INFO.put(PresetStore.DEFAULT, "Factory keys: Z X B N G C V J K, Backspace cancels, Right Shift menu");
+    }
+
+    static Set<String> builtInNames() { return Collections.unmodifiableSet(BUILTIN.keySet()); }
+    static String builtInInfo(String name) { String s = BUILTIN_INFO.get(name); return s == null ? "" : s; }
+
+    // ------------------------------------------------------------------ registration
+    static void init() {
+        PresetStore.init(FabricLoader.getInstance().getConfigDir().resolve("pvpmacro_presets.json"), builtInNames());
+    }
+
+    /** Registers (and returns) the mapping for one keybind. Call once per id from the mod initializer. */
+    static KeyMapping register(String id, String label, int defaultKey, KeyMapping.Category category) {
+        Entry e = new Entry(id, label, defaultKey);
+        e.mapping = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.pvpmacro." + id, defaultKey, category));
+        ENTRIES.add(e);
+        return e.mapping;
+    }
+
+    static List<Entry> entries() { return Collections.unmodifiableList(ENTRIES); }
+
+    static Entry byId(String id) {
+        for (Entry e : ENTRIES) if (e.id.equals(id)) return e;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ reading
+    private static InputConstants.Key keyOf(int glfwKey) { return InputConstants.Type.KEYSYM.getOrCreate(glfwKey); }
+
+    /** The key as Minecraft writes it in options.txt, e.g. "key.keyboard.z". Empty if it cannot be read. */
+    static String currentName(Entry e) {
+        try { return String.valueOf(Reflect.invoke(e.mapping, "saveString")); }
+        catch (ReflectiveOperationException | RuntimeException x) { return ""; }
+    }
+
+    static boolean isUnbound(Entry e) { String n = currentName(e); return n.isEmpty() || n.equals(unboundName()); }
+
+    /** The key as shown to the player ("Z", "Right Shift", "Not bound"). */
+    static String display(Entry e) {
+        try { return ((Component) Reflect.invoke(e.mapping, "getTranslatedKeyMessage")).getString(); }
+        catch (ReflectiveOperationException | RuntimeException x) {
+            String n = currentName(e);
+            return n.isEmpty() ? "?" : n.substring(n.lastIndexOf('.') + 1).toUpperCase();
+        }
+    }
+
+    static boolean isDefault(Entry e) { return currentName(e).equals(nameOfCode(e.defaultKey)); }
+
+    private static String nameOfCode(int glfwKey) { return keyOf(glfwKey).getName(); }
+
+    /** id -> key name for every keybind right now. */
+    static Map<String, String> snapshot() {
+        LinkedHashMap<String, String> m = new LinkedHashMap<>();
+        for (Entry e : ENTRIES) m.put(e.id, currentName(e));
+        return m;
+    }
+
+    /** id -> key name of a built-in preset (ids it does not list use their default key). Null if there is no such built-in preset. */
+    static Map<String, String> builtInKeys(String name) {
+        Map<String, Integer> codes = BUILTIN.get(name);
+        if (codes == null) return null;
+        LinkedHashMap<String, String> m = new LinkedHashMap<>();
+        for (Entry e : ENTRIES) m.put(e.id, nameOfCode(codes.getOrDefault(e.id, e.defaultKey)));
+        return m;
+    }
+
+    /** True when the keys right now are exactly the keys of that preset (ids the preset does not mention are ignored). */
+    static boolean matches(Map<String, String> preset) {
+        if (preset == null) return false;
+        for (Entry e : ENTRIES) {
+            String want = preset.get(e.id);
+            if (want != null && !want.equals(currentName(e))) return false;
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ changing
+    static boolean setKey(Entry e, InputConstants.Key key) {
+        try { Reflect.invoke(e.mapping, "setKey", key); return true; }
+        catch (ReflectiveOperationException | RuntimeException x) { PvpLog.info("keybinds: setKey failed for " + e.id + ": " + x); return false; }
+    }
+
+    static boolean setKeyByName(Entry e, String keyName) {
+        try {
+            Object key = InputConstants.class.getMethod("getKey", String.class).invoke(null, keyName);
+            return setKey(e, (InputConstants.Key) key);
+        } catch (ReflectiveOperationException | RuntimeException x) {
+            PvpLog.info("keybinds: cannot read key name \"" + keyName + "\" for " + e.id + ": " + x);
+            return false;
+        }
+    }
+
+    static boolean setKeyboardKey(Entry e, int glfwKey) { return setKey(e, keyOf(glfwKey)); }
+    static boolean setMouseButton(Entry e, int glfwButton) { return setKey(e, InputConstants.Type.MOUSE.getOrCreate(glfwButton)); }
+
+    /** After changing any mapping: rebuild the game's key lookup table and write options.txt so the change survives a restart. Returns false if saving failed. */
+    static boolean commit(Minecraft mc) {
+        boolean ok = true;
+        try { KeyMapping.class.getMethod("resetMapping").invoke(null); }
+        catch (ReflectiveOperationException | RuntimeException x) { ok = false; PvpLog.info("keybinds: KeyMapping.resetMapping() failed: " + x); }
+        try { Reflect.invoke(mc.options, "save"); }
+        catch (ReflectiveOperationException | RuntimeException x) { ok = false; PvpLog.info("keybinds: options.save() failed: " + x); }
+        return ok;
+    }
+
+    static boolean reset(Minecraft mc, Entry e) { boolean ok = setKeyboardKey(e, e.defaultKey); return commit(mc) && ok; }
+
+    static boolean resetAll(Minecraft mc) {
+        boolean ok = true;
+        for (Entry e : ENTRIES) ok &= setKeyboardKey(e, e.defaultKey);
+        return commit(mc) && ok;
+    }
+
+    /** Sets every keybind the preset mentions. Returns how many could not be set (0 = all good). */
+    static int apply(Minecraft mc, Map<String, String> preset) {
+        int failed = 0;
+        for (Entry e : ENTRIES) {
+            String name = preset.get(e.id);
+            if (name != null && !setKeyByName(e, name)) failed++;
+        }
+        if (!commit(mc)) failed++;
+        return failed;
+    }
+
+    // ------------------------------------------------------------------ conflicts
+    /** For every keybind of this mod that shares its key with another keybind (ours or any other in the game): what it clashes with. */
+    static Map<Entry, List<String>> conflicts(Minecraft mc) {
+        Map<Entry, List<String>> out = new IdentityHashMap<>();
+        Map<Object, String> others = new IdentityHashMap<>();       // every mapping that is not ours -> readable name
+        try {
+            Object all;
+            try { all = Reflect.field(mc.options, "keyMappings"); }
+            catch (ReflectiveOperationException noField) { all = Reflect.invokeAny(mc.options, new String[]{"getKeyMappings", "keyMappings"}); }
+            if (all instanceof Object[] arr) {
+                for (Object m : arr) {
+                    boolean ours = false;
+                    for (Entry e : ENTRIES) if (e.mapping == m) { ours = true; break; }
+                    if (!ours) others.put(m, Component.translatable(String.valueOf(Reflect.invoke(m, "getName"))).getString());
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException x) {
+            PvpLog.info("keybinds: cannot list the game's other keybinds, only checking this mod's own: " + x);
+        }
+        for (Entry a : ENTRIES) {
+            if (isUnbound(a)) continue;
+            String key = currentName(a);
+            List<String> clash = new ArrayList<>();
+            for (Entry b : ENTRIES) if (b != a && !isUnbound(b) && key.equals(currentName(b))) clash.add(b.label);
+            for (Map.Entry<Object, String> o : others.entrySet()) {
+                try { if (key.equals(String.valueOf(Reflect.invoke(o.getKey(), "saveString")))) clash.add(o.getValue()); }
+                catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
+            if (!clash.isEmpty()) out.put(a, clash);
+        }
+        return out;
+    }
+}

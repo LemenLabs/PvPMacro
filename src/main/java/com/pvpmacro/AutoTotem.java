@@ -12,19 +12,20 @@ import java.lang.reflect.Constructor;
 /**
  * Keeps a totem of undying in the offhand while switched on (keybind, off by default).
  *
- * Move order (fixed for main-inventory support):
- *   1) Try ClickType.SWAP + button 40 (one click, works for hotbar and main inventory when reflection succeeds)
- *   2) Fallback for ANY slot: three-click PICKUP sequence
- *        - pick up the totem
- *        - place it into the offhand
- *        - put whatever was previously in the offhand back into the original slot
- *   3) Last-resort hotbar-only: select the slot + SWAP_ITEM_WITH_OFFHAND packet
+ * Move order (26.2 fixed):
+ *   1) ContainerInput.SWAP + button 40 (one click)
+ *   2) Three-click PICKUP sequence (works for hotbar and main inventory)
+ *   3) Hotbar-only: select slot + SWAP_ITEM_WITH_OFFHAND packet
+ *
+ * After a permanent failure we back off for several seconds so the log is not spammed.
  */
 final class AutoTotem {
     private static int waited = 0;
     private static boolean warned = false;
     private static int check = 0;
     private static boolean reportedNone = false;
+    /** After a failed move, wait this many ticks before trying again. */
+    private static int failCooldown = 0;
 
     private AutoTotem() {}
 
@@ -33,6 +34,7 @@ final class AutoTotem {
         c.autoTotemEnabled = !c.autoTotemEnabled;
         Config.save();
         waited = 0;
+        failCooldown = 0;
         Steps.msg(mc, "PvP Macro: auto totem " + (c.autoTotemEnabled ? "ON" : "OFF"));
     }
 
@@ -44,6 +46,7 @@ final class AutoTotem {
                     ? "PvP Macro: auto totem equipped"
                     : "PvP Macro: auto totem sent a swap but the offhand is still not a totem");
         }
+        if (failCooldown > 0) { failCooldown--; return; }
         if (!Config.get().autoTotemEnabled || macroRunning || screenOpen(mc)) return;
 
         ItemStack off = mc.player.getItemInHand(InteractionHand.OFF_HAND);
@@ -70,8 +73,13 @@ final class AutoTotem {
 
         if (++waited <= Config.get().autoTotemDelayTicks) return;
         waited = 0;
-        moveToOffhand(mc, slot);
-        check = 8;
+        boolean ok = moveToOffhand(mc, slot);
+        if (ok) {
+            check = 8;
+        } else {
+            // permanent failure this tick → back off 3 seconds so we don't flood the log
+            failCooldown = 60;
+        }
     }
 
     static boolean screenOpen(Minecraft mc) {
@@ -91,23 +99,23 @@ final class AutoTotem {
     }
 
     /**
-     * Prefer SWAP 40 (one click). If that fails, use a three-click PICKUP sequence that works for
-     * both hotbar and main-inventory slots. Only if both fail and the slot is in the hotbar, fall
-     * back to the swap-hands packet.
+     * Prefer SWAP 40. If that fails, use a three-click PICKUP sequence.
+     * Last resort for hotbar only: swap-hands packet.
+     * @return true if a move was attempted successfully
      */
-    private static void moveToOffhand(Minecraft mc, int invSlot) {
+    private static boolean moveToOffhand(Minecraft mc, int invSlot) {
         int menuSlot = Containers.menuSlotOfInventoryIndex(invSlot);
 
         // 1) Preferred: single SWAP with offhand (button 40)
         if (Containers.click(mc, menuSlot, 40, "SWAP")) {
             PvpLog.info("auto totem: SWAP inventory slot " + invSlot + " (menu " + menuSlot + ") with offhand");
-            return;
+            return true;
         }
 
-        // 2) Robust fallback that works for main inventory as well as hotbar
+        // 2) Robust fallback for any slot
         if (moveByPickup(mc, menuSlot)) {
             PvpLog.info("auto totem: PICKUP sequence for inventory slot " + invSlot + " (menu " + menuSlot + ")");
-            return;
+            return true;
         }
 
         // 3) Last resort – hotbar only
@@ -121,29 +129,29 @@ final class AutoTotem {
                 warned = true;
                 Steps.msg(mc, "PvP Macro: auto totem cannot move items on this version (see the log)");
             }
-        } else {
-            PvpLog.info("auto totem: all move methods failed for main-inventory totem at slot " + invSlot);
-            if (!warned) {
-                warned = true;
-                Steps.msg(mc, "PvP Macro: auto totem could not move a main-inventory totem (see the log)");
-            }
+            return sent;
         }
+
+        PvpLog.info("auto totem: all move methods failed for main-inventory totem at slot " + invSlot);
+        if (!warned) {
+            warned = true;
+            Steps.msg(mc, "PvP Macro: auto totem could not move a main-inventory totem (see the log)");
+        }
+        return false;
     }
 
     /**
      * Three-click PICKUP:
-     *   1. pick up the totem from its inventory/menu slot
+     *   1. pick up the totem
      *   2. place it into the offhand (menu slot 45)
-     *   3. if the cursor still holds the previous offhand item, put it back where the totem came from
+     *   3. if the cursor still holds the previous offhand item, put it back
      */
     private static boolean moveByPickup(Minecraft mc, int srcMenuSlot) {
         if (!Containers.click(mc, srcMenuSlot, 0, "PICKUP")) return false;
         if (!Containers.click(mc, Containers.OFFHAND_MENU_SLOT, 0, "PICKUP")) {
-            // try to put the totem back if the offhand click failed
-            Containers.click(mc, srcMenuSlot, 0, "PICKUP");
+            Containers.click(mc, srcMenuSlot, 0, "PICKUP"); // put totem back
             return false;
         }
-        // if something (previous offhand item) is still on the cursor, return it to the original slot
         if (!Containers.cursorEmpty(mc)) {
             Containers.click(mc, srcMenuSlot, 0, "PICKUP");
         }

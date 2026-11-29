@@ -1,41 +1,44 @@
 # PvPMacro – updated source files (29 Nov 2026)
 
-Replace these three files in your existing repository. Everything else stays the same.
+Replace these files in your existing repository.
+
+## Root cause of the log spam / broken AutoTotem + Restock
+
+Minecraft **26.2** renamed the inventory click API:
+
+- Old: `ClickType` + method `(int, int, int, ClickType, Player)`
+- New: `ContainerInput` + `handleContainerInput(int, int, int, ContainerInput, Player)`
+
+The previous reflection never found a method, so every click returned false.
+That is exactly what the log showed:
+
+```
+NO container click method (int,int,int,ClickType,Player) found on MultiPlayerGameMode
+diag: ... handleContainerInput(int,int,int,ContainerInput,Player)
+auto totem: all move methods failed for main-inventory totem at slot 18
+```
 
 ## Files changed
 
-### 1. `src/main/resources/fabric.mod.json`  (or root `fabric.mod.json`)
-- Changed `"fabricloader": ">=0.20.1"` → `"fabricloader": ">=0.19.3"`
-- Reason: Minecraft 26.2 officially shipped with Loader 0.19.3; 0.19.5 is what you have installed.
-  0.20.1 is a later release that Modrinth does not offer for this instance.
-  The mod does not use any Loader APIs that require 0.20+.
+### 1. `fabric.mod.json`
+- `"fabricloader": ">=0.19.3"` (was 0.20.1)
 
-### 2. `src/main/java/com/pvpmacro/AutoTotem.java`
-- Main-inventory totems now work.
-- Order of attempts:
-  1. `ClickType.SWAP` + button 40 (one click, preferred)
-  2. Three-click `PICKUP` sequence (works for **both** hotbar **and** main inventory)
-  3. Hotbar-only swap-hands packet (last resort)
-- Offhand already containing a totem, empty inventory, and the delay setting are unchanged.
+### 2. `Containers.java`  ← critical fix
+- Looks for `handleContainerInput(..., ContainerInput, ...)` (and still accepts old ClickType if present)
+- Passes the real `player.containerMenu.containerId` instead of hard-coding 0
+- Same public API used by AutoTotem and Restock
 
-### 3. `src/main/java/com/pvpmacro/Containers.java`
-- Same public API, slightly clearer logging when the reflection lookup fails.
-- Used by both AutoTotem and Restock.
+### 3. `AutoTotem.java`
+- Uses the fixed Containers
+- Main-inventory path: SWAP → PICKUP sequence → hotbar packet fallback
+- After a permanent failure, backs off 60 ticks so the log is not flooded
 
-## What was NOT changed
-- Keybind registration / menu editing / presets (structure is already correct)
-- Restock logic (already matched the “below half of real max stack” requirement)
-- Manual Elytra Mace (already present and registered)
-- All other macros, config fields, mixins, assets
-
-## How to use
+## How to apply
 1. Copy the three files into the matching paths of your GitHub repo.
-2. Commit & push.
-3. Let GitHub Actions build the JAR.
-4. Install the new JAR in the Fabulously Optimized 26.2 instance.
+2. Commit & push → GitHub Actions builds the JAR.
+3. Install the new JAR.
 
-## Still needs in-game verification
-- Auto Totem with a totem only in the main inventory (9-35)
-- Restock when a stack drops below half
-- Keybind rebinding inside the mod menu and preset switching
-- That the game no longer complains about Loader version
+## After this build, test
+1. Put a totem in main inventory (slot 9–35), enable Auto Totem → should equip to offhand.
+2. Put a stack of wind charges / arrows below half max → Restock should top it up.
+3. Open the mod menu (Right Shift) – if it still crashes, send the full crash report.

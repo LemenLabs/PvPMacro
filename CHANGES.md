@@ -39,3 +39,8 @@ com/pvpmacro/KeybindPanel.java
 2. Timing → Elytra mace mode: **chestplate** for the manual unequip/hit/re-equip sequence.
 3. Presets → click a preset to preview, then **Apply**.
 4. Auto totem with a totem only in main inventory.
+
+## Riptide Mace (this revision)
+- No longer requires a trident in the hotbar.
+- Remembers the currently selected slot → swaps to mace → hits → swaps back.
+- Only needs a mace in the hotbar.

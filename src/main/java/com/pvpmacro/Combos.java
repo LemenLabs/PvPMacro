@@ -106,17 +106,22 @@ public final class Combos {
     }
 
     /**
-     * Riptide Mace (1.2.0): a plain attribute swap, nothing else. Select the trident (one with Riptide preferred, any trident otherwise)
-     * as the base item, then in ONE tick swap to the mace, hit, swap back to the trident. The runner then restores the item you started
-     * with. No movement, no extra attacks, no camera. Same pattern and settle wait as Sword Swap.
+     * Riptide Mace: remember whatever is currently selected, swap to mace, hit, swap back.
+     * Does NOT require a trident (or any specific item) in the hotbar — only a mace.
      */
     public static List<Step> riptideMace() {
         Steps.SlotMemo base = new Steps.SlotMemo();
-        return List.of(baseSlot("trident", base, () -> c().attributeSettleTicks,
-                                withEnchant(TRIDENT, Enchantments.RIPTIDE), TRIDENT),
-                       slot("mace", MACE),
-                       attack(),
-                       backToBase(base));
+        return List.of(
+                // remember the currently selected hotbar slot (no item search)
+                mc -> {
+                    if (mc.player == null) return Step.ABORT;
+                    base.slot = mc.player.getInventory().getSelectedSlot();
+                    return 0;
+                },
+                slot("mace", MACE),
+                attack(),
+                backToBase(base)
+        );
     }
 
     /**

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "pvpmacro",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "PvP Macro",
-  "description": "Configurable keybind combos for PvP (swaps, stun slam, lunge, elytra mace, insta cart, Xbow cart, pearl catching, bow boost), auto totem, restock and an in-game menu.",
+  "description": "Configurable keybind combos for PvP (swaps, stun slam, held-key lunge, riptide mace, elytra mace, insta cart, Xbow cart, pearl catching), auto totem, restock and an in-game menu with keybind management and presets.",
   "environment": "*",
   "entrypoints": {
     "client": [

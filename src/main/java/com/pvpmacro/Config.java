@@ -6,7 +6,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Saved to config/pvpmacro.json. Edit and restart (or rejoin) to apply. */
+/** Saved to config/pvpmacro.json. Edit and restart (or rejoin) to apply. Keybinds are NOT stored here: see KeyBinds / PresetStore. */
 public class Config {
     public boolean restoreSlot = true;          // go back to the slot you started on after a combo
     public int bowMinChargeTicks = 5;           // insta cart: ticks the bow is drawn before release (was 3, too short to fire reliably)
@@ -26,7 +26,6 @@ public class Config {
 
     // ---- added in 1.0.2 ----
     public boolean logSteps = true;             // write every macro step to logs/latest.log
-    public int bowAfterReleaseTicks = 1;        // (unused since 1.0.3: insta cart now shoots the bow last)
     public int expoGapTicks = 1;                // Xbow: ticks between each placement / use
     public int pearlCatchDelayTicks = 6;        // pearl catch: ticks between the pearl and the wind charge (6 = about a third of a second)
 
@@ -38,14 +37,9 @@ public class Config {
     public String pearlCatchMode = "aim";       // "aim" = look at the thrown pearl and throw the wind charge at where it is going (any direction); "straight" = old: wind charge along the same look direction
     public int pearlFindTicks = 6;              // aim mode: how long to wait for the pearl to show up before throwing straight
     public boolean progressInChat = false;      // also print the progress line in the chat window (the action bar disappears after a few seconds)
-    public boolean showProgress = false;        // action-bar line after Xbow / Bow Boost showing which steps ran (rail > cart > fire > ...)
+    public boolean showProgress = false;        // action-bar line after Xbow showing which steps ran (rail > cart > fire > ...)
     public int chainQueueSize = 2;              // key presses queued while a macro runs (0 = ignore presses like before); slot restore only after the last one
     public int aimSyncTicks = 2;                // after turning the camera, ticks to wait so the server has the new angle
-    public String bowBoostMode = "auto";        // "auto" = macro sprints, jumps, waits for the top of the jump, looks up, shoots, restores (like Bow Boostin); "manual" = you jump and press the key at the top
-    public int bowBoostDrawTicks = 4;           // auto mode: ticks the bow stays drawn (a bow only fires from about 4 here; a LONGER draw = a faster arrow that lands behind you)
-    public int bowBoostChargeTicks = 5;         // bow boost: ticks the bow is drawn before release
-    public double bowBoostPitch = -78.0;        // bow boost: camera pitch while shooting (negative = up; 78 is the Bow Boostin default)
-    public boolean bowBoostRestoreLook = true;  // bow boost: put the camera back afterwards
     public boolean autoTotemReplaceOffhand = false; // auto totem: false = only fill an EMPTY offhand (keeps a shield)
     public int autoTotemDelayTicks = 2;         // auto totem: ticks to wait before moving a totem
 
@@ -54,7 +48,6 @@ public class Config {
     public boolean flightMaceMacros = true;     // stun slam / sword swap / breach swap while gliding in an elytra: leave the glide by packet, hit, resume it (same trick as elytra mace)
 
     // ---- added in 1.1.0 ----
-    public int bowBoostSprintHoldTicks = 20;    // bow boost: keep the sprint key held this long after the shot so you keep pace with the falling arrow
     public boolean autoTotemEnabled = false;    // auto totem on/off (also toggled by its key or the menu)
     public boolean restockEnabled = false;      // restock on/off
     public int restockBelowPercent = 50;        // restock when a stackable hotbar/offhand stack is below this percent of its max stack (50 = below half)
@@ -65,8 +58,12 @@ public class Config {
     public java.util.List<String> restockIgnore = new java.util.ArrayList<>();   // item ids never restocked, e.g. "minecraft:cobblestone" or "cobblestone"
     public java.util.Map<String, Boolean> macroEnabled = new java.util.HashMap<>(); // menu: macro id -> on/off (missing = on)
 
+    // ---- added in 1.2.0 ----
+    public int lungeHoldMaxTicks = 100;         // lunge swap: the wind charge stays selected while the key is held, but never longer than this after the attack (100 = 5 seconds)
+
     public boolean isMacroEnabled(String id) { return macroEnabled == null || macroEnabled.getOrDefault(id, true); }
 
+    static final int CURRENT_VERSION = 111;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static Config instance;
 
@@ -75,72 +72,70 @@ public class Config {
         return instance;
     }
 
+    private static Path path() { return FabricLoader.getInstance().getConfigDir().resolve("pvpmacro.json"); }
+
     public static void load() {
-        Path p = FabricLoader.getInstance().getConfigDir().resolve("pvpmacro.json");
-        try {
-            if (Files.exists(p)) instance = GSON.fromJson(Files.readString(p), Config.class);
-        } catch (Exception ignored) {}
+        Path p = path();
+        instance = null;
+        if (Files.exists(p)) {
+            try {
+                instance = GSON.fromJson(Files.readString(p), Config.class);
+            } catch (Exception e) {
+                // 1.2.0 FIX: a config that cannot be read used to be silently replaced by defaults on the next save. Keep a copy first.
+                // (PvpLog is not used here: it reads Config.get(), which would call load() again)
+                org.slf4j.LoggerFactory.getLogger("PvpMacro").warn("config/pvpmacro.json could not be read ({}), keeping a copy as pvpmacro.json.bad and using defaults", e.toString());
+                try { Files.copy(p, p.resolveSibling("pvpmacro.json.bad"), java.nio.file.StandardCopyOption.REPLACE_EXISTING); } catch (Exception ignored) {}
+            }
+        }
         if (instance == null) instance = new Config();
         if (instance.configVersion < 105) {          // 1.0.5: faster pearl catch (an old saved 20 would otherwise stay)
             instance.pearlCatchDelayTicks = 6;
-            instance.configVersion = 105;
-        }
-        if (instance.configVersion < 106) {          // 1.0.7: bow boost angle 75 degrees up (an old saved -45 would otherwise stay)
-            instance.bowBoostPitch = -75.0;
-            instance.configVersion = 106;
-        }
-        if (instance.configVersion < 107) {          // 1.0.8: 78 degrees like Bow Boostin
-            instance.bowBoostPitch = -78.0;
-            instance.configVersion = 107;
-        }
-        if (instance.bowBoostMode == null || !instance.bowBoostMode.equalsIgnoreCase("manual")) instance.bowBoostMode = "auto";
-        instance.bowBoostDrawTicks = Math.max(3, Math.min(20, instance.bowBoostDrawTicks));
-        if (instance.configVersion < 108) {          // 1.0.9: the old default of 3 draw ticks never fired the bow
-            instance.bowBoostDrawTicks = 5;
-            instance.configVersion = 108;
         }
         if (instance.configVersion < 109) {          // 1.0.11: no "sprint > done" progress lines unless you switch them on
             instance.showProgress = false;
             instance.progressInChat = false;
-            instance.configVersion = 109;
         }
-        if (instance.pearlCatchMode == null || !instance.pearlCatchMode.equalsIgnoreCase("straight")) instance.pearlCatchMode = "aim";
-        instance.pearlFindTicks = Math.max(1, instance.pearlFindTicks);
-        if (instance.configVersion < 110) {          // 1.1.0: shorter draw so the arrow comes back down on you
-            instance.bowBoostDrawTicks = 4;
-            instance.configVersion = 110;
-        }
-        instance.bowBoostDrawTicks = Math.max(3, Math.min(20, instance.bowBoostDrawTicks));
-        instance.bowBoostSprintHoldTicks = Math.max(0, instance.bowBoostSprintHoldTicks);
+        instance.configVersion = CURRENT_VERSION;    // 1.2.0: old bow boost keys in the file are simply dropped on the next save
         instance.restockBelowPercent = Math.max(5, Math.min(95, instance.restockBelowPercent));
         instance.restockDelayTicks = Math.max(1, instance.restockDelayTicks);
         instance.restockCheckTicks = Math.max(2, instance.restockCheckTicks);
         if (instance.restockIgnore == null) instance.restockIgnore = new java.util.ArrayList<>();
         if (instance.macroEnabled == null) instance.macroEnabled = new java.util.HashMap<>();
+        instance.macroEnabled.remove("bow_boost");
+        if (instance.pearlCatchMode == null || !instance.pearlCatchMode.equalsIgnoreCase("straight")) instance.pearlCatchMode = "aim";
+        instance.pearlFindTicks = Math.max(1, instance.pearlFindTicks);
         instance.chainQueueSize = Math.max(0, instance.chainQueueSize);
         instance.aimSyncTicks = Math.max(1, instance.aimSyncTicks);
-        instance.bowBoostChargeTicks = Math.max(1, instance.bowBoostChargeTicks);
         instance.autoTotemDelayTicks = Math.max(0, instance.autoTotemDelayTicks);
         instance.lungeSwitchWaitTicks = Math.max(0, instance.lungeSwitchWaitTicks);
-        instance.attributeSettleTicks = Math.max(0, instance.attributeSettleTicks);
         instance.lungeClickWaitTicks = Math.max(0, instance.lungeClickWaitTicks);
-        instance.bowAfterReleaseTicks = Math.max(0, instance.bowAfterReleaseTicks);
+        instance.lungeHoldMaxTicks = Math.max(1, Math.min(Steps.HOLD_HARD_CAP_TICKS, instance.lungeHoldMaxTicks == 0 ? 100 : instance.lungeHoldMaxTicks));
+        instance.attributeSettleTicks = Math.max(0, instance.attributeSettleTicks);
         instance.expoGapTicks = Math.max(0, instance.expoGapTicks);
         instance.pearlCatchDelayTicks = Math.max(0, instance.pearlCatchDelayTicks);
         if (instance.elytraMaceMode == null || !instance.elytraMaceMode.equalsIgnoreCase("chestplate")) instance.elytraMaceMode = "packet";
-        try { Files.writeString(p, GSON.toJson(instance)); } catch (Exception ignored) {}
+        save();
     }
 
-    private static Path path() { return FabricLoader.getInstance().getConfigDir().resolve("pvpmacro.json"); }
-
-    /** Writes the current settings to config/pvpmacro.json (the menu calls this after every change). */
+    /** Writes the current settings to config/pvpmacro.json (the menu calls this after every change). Written to a temp file first so a crash cannot leave half a file. */
     public static void save() {
-        try { Files.writeString(path(), GSON.toJson(get())); } catch (Exception ignored) {}
+        try {
+            Path p = path();
+            Path tmp = p.resolveSibling("pvpmacro.json.tmp");
+            Files.writeString(tmp, GSON.toJson(get()));
+            try {
+                Files.move(tmp, p, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, p, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception e) {
+            PvpLog.info("could not save config/pvpmacro.json: " + e);
+        }
     }
 
     public static void resetToDefaults() {
         Config fresh = new Config();
-        fresh.configVersion = 110;
+        fresh.configVersion = CURRENT_VERSION;
         instance = fresh;
         save();
     }

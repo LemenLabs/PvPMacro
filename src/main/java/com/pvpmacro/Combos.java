@@ -15,6 +15,7 @@ public final class Combos {
     private static final Predicate<ItemStack> SWORD = s -> s.is(ItemTags.SWORDS);
     private static final Predicate<ItemStack> AXE = s -> s.is(ItemTags.AXES);
     private static final Predicate<ItemStack> SPEAR = s -> s.is(ItemTags.SPEARS);
+    private static final Predicate<ItemStack> TRIDENT = item(Items.TRIDENT);
     private static Config c() { return Config.get(); }
 
     /**
@@ -80,13 +81,18 @@ public final class Combos {
     }
 
     /**
-     * Attribute swap, like Sword Swap: hold the wind charge (food if configured / no wind charge), then in ONE tick
-     * swap to the Lunge spear, click, and swap back. 1.0.12: if the wind charge is not already held it is selected
-     * automatically and the macro waits lungeSwitchWaitTicks (default 3) so the server really has it in hand before the
-     * spear swap; nothing is waited if it was already held. (If the game's startAttack() cannot be called, the click is
-     * queued instead and the swap back happens on the next tick; see Steps.clickAttack.)
+     * Lunge swap (1.2.0: held key). Attribute swap like Sword Swap: select the wind charge (food if configured / no wind charge) as the
+     * base item, then in ONE tick swap to the Lunge spear, click, and swap back to the base item. NEW: the base item then STAYS selected
+     * for as long as the activation key is held (holdBase), instead of the old previous-slot restore right after the click. When the key
+     * is released (or lungeHoldMaxTicks after the attack, or a screen opens, or you pick another slot yourself) the macro ends and the
+     * runner puts the item you started with back. A quick tap therefore behaves like the old single attack: swap, click, swap back, restore.
+     * If the wind charge is not already held it is selected and the macro waits lungeSwitchWaitTicks (default 3) so the server really
+     * has it in hand before the spear swap. (If the game's startAttack() cannot be called, the click is queued and the swap back
+     * happens on the next tick; see Steps.clickAttack.)
+     *
+     * @param keyDown true while the activation key is physically held
      */
-    public static List<Step> lungeSwap() {
+    public static List<Step> lungeSwap(java.util.function.BooleanSupplier keyDown) {
         Predicate<ItemStack> wind = item(Items.WIND_CHARGE);
         Steps.SlotMemo base = new Steps.SlotMemo();
         Step hold = c().lungeSwapPrefersWindCharge
@@ -95,6 +101,21 @@ public final class Combos {
         return List.of(requireHunger(6, "Lunge"), hold,
                        slot("spear", withEnchant(SPEAR, Enchantments.LUNGE), SPEAR), clickAttack(),
                        waitTicks(() -> c().lungeClickWaitTicks),
+                       backToBase(base),
+                       holdBase(keyDown, base, () -> c().lungeHoldMaxTicks));
+    }
+
+    /**
+     * Riptide Mace (1.2.0): a plain attribute swap, nothing else. Select the trident (one with Riptide preferred, any trident otherwise)
+     * as the base item, then in ONE tick swap to the mace, hit, swap back to the trident. The runner then restores the item you started
+     * with. No movement, no extra attacks, no camera. Same pattern and settle wait as Sword Swap.
+     */
+    public static List<Step> riptideMace() {
+        Steps.SlotMemo base = new Steps.SlotMemo();
+        return List.of(baseSlot("trident", base, () -> c().attributeSettleTicks,
+                                withEnchant(TRIDENT, Enchantments.RIPTIDE), TRIDENT),
+                       slot("mace", MACE),
+                       attack(),
                        backToBase(base));
     }
 
@@ -158,24 +179,6 @@ public final class Combos {
         steps.add(slot("loaded crossbow", item(Items.CROSSBOW))); steps.add(label("shot", use()));
         steps.add(optional(restoreLook(look)));
         return steps;
-    }
-
-    /**
-     * Bow boost (key K): you sprint jump and press the key at the top of the jump. Takes ANY bow from the hotbar and uses
-     * whatever arrow the game picks (simplified in 1.0.6), looks up (bowBoostPitch, default -75), draws bowBoostChargeTicks,
-     * releases, puts the camera back.
-     */
-    public static List<Step> bowBoost() {
-        if (!"manual".equalsIgnoreCase(c().bowBoostMode)) {   // 1.0.8 default: fully automatic, see BowBoost.java
-            return List.of(bestBow(), label("bow boost", new BowBoost()));
-        }
-        Steps.LookMemo look = new Steps.LookMemo();
-        String noCamera = "PvP Macro: cannot turn the camera on this version (see the log)";
-        return List.of(label("bow", bestBow()),
-                       orAbort(rememberLook(look, () -> c().bowBoostRestoreLook), noCamera),
-                       orAbort(label("look up", setPitch(() -> c().bowBoostPitch)), noCamera),
-                       label("draw", useAndHold()), waitTicks(() -> c().bowBoostChargeTicks), label("shot", release()),
-                       label("look back", restoreLook(look)));
     }
 
     /** Pearl straight up (you aim), then the wind charge after pearlCatchDelayTicks (default 20 = one second). */

@@ -27,14 +27,6 @@ final class Reflect {
         throw last != null ? last : new NoSuchMethodException("no method names given");
     }
 
-    /** The constant called name of an enum class, or null. (Finds SWAP / PICKUP without knowing what the enum is called.) */
-    static Object enumConstant(Class<?> enumClass, String name) {
-        Object[] all = enumClass.getEnumConstants();
-        if (all == null) return null;
-        for (Object o : all) if (((Enum<?>) o).name().equals(name)) return o;
-        return null;
-    }
-
     static Object field(Object target, String name) throws ReflectiveOperationException {
         return target.getClass().getField(name).get(target);
     }

@@ -62,21 +62,16 @@ final class BowBoost implements Step {
         return Step.REPEAT;
     }
 
-    private int aim(Minecraft mc) throws ReflectiveOperationException {
-        if (ticks == 0) {
-            // First tick in AIM state: set pitch and hold use key
-            Steps.setPitch(() -> Config.get().bowBoostPitch).run(mc);
-            snapOldPitch(mc, (float) Math.max(-90.0, Math.min(90.0, Config.get().bowBoostPitch)));
-            Steps.useAndHold().run(mc);
-            Steps.TRAIL.add("aim+draw");
-        }
-        ticks++;
-        // Wait for server to acknowledge the pitch change before proceeding
+    private int aim(Minecraft mc) {
+        Steps.setPitch(() -> Config.get().bowBoostPitch).run(mc);
+        snapOldPitch(mc, (float) Math.max(-90.0, Math.min(90.0, Config.get().bowBoostPitch)));
+        Steps.useAndHold().run(mc);
+        Steps.TRAIL.add("aim+draw");
         if (ticks < Config.get().aimSyncTicks) {
+            ticks++;
             return Step.REPEAT;
         }
-        state = S.DRAW;
-        ticks = 0;
+        state = S.DRAW; ticks = 0;
         return Step.REPEAT;
     }
 

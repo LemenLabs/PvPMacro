@@ -42,16 +42,17 @@ final class Restock {
             return;
         }
         if (c.restockHotbar) {
-            for (int i = 0; i < 9; i++) {
-                if (tryRestock(mc, mc.player.getInventory().getItem(i), 36 + i)) return;
+            // Refill any stack in the player's 36-slot inventory, not just the hotbar.
+            for (int i = 0; i < 36; i++) {
+                if (tryRestock(mc, mc.player.getInventory().getItem(i), Containers.menuSlotOfInventoryIndex(i), i)) return;
             }
         }
         if (c.restockOffhand) {
-            tryRestock(mc, mc.player.getItemInHand(InteractionHand.OFF_HAND), Containers.OFFHAND_MENU_SLOT);
+            tryRestock(mc, mc.player.getItemInHand(InteractionHand.OFF_HAND), Containers.OFFHAND_MENU_SLOT, -1);
         }
     }
 
-    private static boolean tryRestock(Minecraft mc, ItemStack target, int dstMenu) {
+    private static boolean tryRestock(Minecraft mc, ItemStack target, int dstMenu, int targetInventoryIndex) {
         Config c = Config.get();
         if (target.isEmpty()) return false;
         int max = target.getMaxStackSize();
@@ -59,8 +60,9 @@ final class Restock {
         if (target.getCount() * 100 >= max * c.restockBelowPercent) return false; // not low enough
         if (ignored(target)) return false;
 
-        int src = -1, best = 0;                                                  // biggest matching stack in the main inventory
-        for (int i = 9; i < 36; i++) {
+        int src = -1, best = 0;                                                  // biggest matching stack anywhere else in inventory
+        for (int i = 0; i < 36; i++) {
+            if (i == targetInventoryIndex) continue;
             ItemStack s = mc.player.getInventory().getItem(i);
             if (!s.isEmpty() && s.getCount() > best && same(s, target)) { best = s.getCount(); src = i; }
         }

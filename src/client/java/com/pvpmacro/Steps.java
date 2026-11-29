@@ -17,7 +17,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.phys.AABB;
@@ -169,6 +168,36 @@ public final class Steps {
         };
     }
 
+    /** Safety cap for holdBase(): a held lunge key can never keep the macro (and the wind charge) alive longer than this. */
+    static final int HOLD_HARD_CAP_TICKS = 1200;   // 60 seconds
+
+    /** Set by holdBase() when the player changed the hotbar slot themselves: the runner must then NOT force the old slot back. Read and cleared by MacroRunner. */
+    static boolean skipSlotRestore = false;
+
+    /**
+     * NEW (1.2.0). Keeps the base item selected for as long as the activation key is held (Lunge Swap).
+     * Ends (returns 0, so the runner restores the previous item) when: the key is released, maxTicks have passed since the click,
+     * a screen opened, or the player picked another hotbar slot themselves (then nothing is forced back). Never selects anything itself,
+     * so it cannot cause extra swaps; it only waits.
+     */
+    public static Step holdBase(java.util.function.BooleanSupplier keyDown, SlotMemo base, java.util.function.IntSupplier maxTicks) {
+        return new Step() {
+            int ticks = 0;
+            @Override public int run(Minecraft mc) {
+                if (!keyDown.getAsBoolean()) { PvpLog.info("hold: key released after " + ticks + " tick(s)"); return 0; }
+                if (AutoTotem.screenOpen(mc)) { PvpLog.info("hold: a screen opened, ending the hold"); return 0; }
+                if (base.slot >= 0 && mc.player.getInventory().getSelectedSlot() != base.slot) {
+                    PvpLog.info("hold: you changed the hotbar slot yourself, ending the hold without forcing a slot");
+                    skipSlotRestore = true;
+                    return 0;
+                }
+                int cap = Math.min(HOLD_HARD_CAP_TICKS, Math.max(1, maxTicks.getAsInt()));
+                if (++ticks > cap) { PvpLog.info("hold: reached the " + cap + " tick limit, ending the hold"); return 0; }
+                return Step.HOLD;
+            }
+        };
+    }
+
     // ---------- actions ----------
     /** Attack whatever entity is under the crosshair. */
     public static Step attack() {
@@ -264,7 +293,6 @@ public final class Steps {
 
     /** Always call when a macro ends / is cancelled / the world is left, so the use key is never left held. */
     static void releaseUseKey() {
-        BowBoost.releaseKeys();      // 1.0.8: also lets go of the sprint / jump keys the automatic bow boost may hold
         if (useKeyHeld) {
             useKeyHeld = false;
             Minecraft mc = Minecraft.getInstance();
@@ -421,7 +449,7 @@ public final class Steps {
     }
 
     // =====================================================================================
-    // 1.0.5: camera, fire placement toward the player, bow boost helpers.
+    // 1.0.5: camera and fire placement helpers.
     // Names that could not be confirmed for 26.2 go through Reflect (runtime, logged).
     // =====================================================================================
     private static final java.util.Map<String, java.lang.reflect.Method> CAMERA = new java.util.HashMap<>();
@@ -735,47 +763,6 @@ public final class Steps {
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("cannot place the fire: " + e, e);
             }
-        };
-    }
-
-    // ---------- bow boost: pick the bow with the most Punch (1.1.0) ----------
-    /** Punch level of a bow (99 if the level cannot be read but Punch is there, 0 if none). Reflection: Enchantments.PUNCH / getLevel are unconfirmed for 26.2. */
-    private static int punchLevel(ItemStack s) {
-        try {
-            @SuppressWarnings("unchecked")
-            ResourceKey<Enchantment> punch = (ResourceKey<Enchantment>) Enchantments.class.getField("PUNCH").get(null);
-            var ench = s.getEnchantments();
-            for (Holder<Enchantment> h : ench.keySet()) {
-                if (h.is(punch)) {
-                    try { return ((Number) Reflect.invoke(ench, "getLevel", h)).intValue(); }
-                    catch (ReflectiveOperationException e) { return 99; }
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            PvpLog.info("Punch check failed: " + e);
-        }
-        return 0;
-    }
-
-    /**
-     * Select the hotbar bow with the highest Punch level (the self-hit knockback IS the boost; without Punch an arrow that lands on you
-     * barely moves you). Any bow is used if none has Punch. The bow you already hold wins ties.
-     */
-    public static Step bestBow() {
-        return mc -> {
-            int held = mc.player.getInventory().getSelectedSlot();
-            int best = -1, bestLevel = -1;
-            for (int i = 0; i < 9; i++) {
-                ItemStack s = mc.player.getInventory().getItem(i);
-                if (!s.is(Items.BOW)) continue;
-                int level = punchLevel(s);
-                if (level > bestLevel || (level == bestLevel && i == held)) { bestLevel = level; best = i; }
-            }
-            if (best < 0) { msg(mc, "PvP Macro: no bow in hotbar"); return Step.ABORT; }
-            PvpLog.info("bow boost: bow in slot " + best + " (Punch " + (bestLevel == 99 ? "?" : bestLevel) + ")");
-            if (bestLevel == 0) PvpLog.info("this bow has no Punch: an arrow that lands on you will barely move you");
-            if (best != held) SlotSync.select(mc, best);
-            return 0;
         };
     }
 }

@@ -33,6 +33,7 @@ public class MacroRunner {
         if (running() || mc.player == null || mc.gameMode == null) return;
         steps = list; index = 0; delay = 0; repeats = 0;
         startSlot = mc.player.getInventory().getSelectedSlot();
+        Steps.skipSlotRestore = false;
         Steps.clearTrail();
         AttributeSwapCompat.suppress();   // keep the Attribute Swap mod from re-routing this macro's hits
         PvpLog.info("macro start: " + list.size() + " steps, starting slot " + startSlot);
@@ -42,11 +43,16 @@ public class MacroRunner {
     public void reset() {
         steps = null;
         pending.clear();
+        Steps.skipSlotRestore = false;
         Steps.releaseUseKey();
         AttributeSwapCompat.release();
     }
 
-    public void cancel(Minecraft mc) { finish(mc, true); }
+    /**
+     * 1.2.0 FIX: this used to call finish() even when no macro was running, so pressing the cancel key while idle
+     * jumped the hotbar back to the slot of the LAST macro that ran. Now it only does something while a macro runs.
+     */
+    public void cancel(Minecraft mc) { if (running()) finish(mc, true); }
 
     public void tick(Minecraft mc) {
         if (steps == null) return;
@@ -63,9 +69,10 @@ public class MacroRunner {
                 finish(mc, true);
                 return;
             }
+            if (r == Step.HOLD) return;           // 1.2.0: the step waits for a key release itself and has its own tick cap
             if (r == Step.REPEAT) {
-                // 1.0.11 FIX: the runner never handled REPEAT. It stored -2 as the delay and the macro sat there forever, which is why
-                // Bow Boost stopped after its first step. REPEAT means "run this same step again next tick".
+                // 1.0.11 FIX: the runner never handled REPEAT. It stored -2 as the delay and the macro sat there forever.
+                // REPEAT means "run this same step again next tick".
                 if (++repeats > 200) {
                     PvpLog.info("a step asked to repeat for 200 ticks, cancelling the macro");
                     Steps.TRAIL.add("STOP: a step waited too long");
@@ -88,6 +95,10 @@ public class MacroRunner {
         // Chain: a queued macro starts next; the hotbar is only restored after the LAST macro of the chain.
         if (!aborted && !pending.isEmpty()) {
             Function<Minecraft, List<Step>> next = pending.poll();
+            if (Steps.skipSlotRestore && mc.player != null) {      // the player moved the hotbar themselves: the chain restores to THAT slot
+                startSlot = mc.player.getInventory().getSelectedSlot();
+                Steps.skipSlotRestore = false;
+            }
             try {
                 List<Step> list = next.apply(mc);
                 Steps.releaseUseKey();
@@ -109,8 +120,11 @@ public class MacroRunner {
         try {
             Steps.restoreLookIfPending(mc);
             // Synchronised restore: client slot AND server slot go back to where the macro started.
-            if (mc.player != null && Config.get().restoreSlot) SlotSync.select(mc, startSlot);
+            // 1.2.0: skipped when the player already is on that slot (no pointless packet) or took over the hotbar themselves (Lunge hold).
+            if (mc.player != null && Config.get().restoreSlot && !Steps.skipSlotRestore
+                    && mc.player.getInventory().getSelectedSlot() != startSlot) SlotSync.select(mc, startSlot);
         } finally {
+            Steps.skipSlotRestore = false;
             steps = null;
             Steps.releaseUseKey();
             AttributeSwapCompat.release();

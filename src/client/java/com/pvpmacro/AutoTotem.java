@@ -69,20 +69,16 @@ final class AutoTotem {
     }
 
     /**
-     * 1.1.0: inventory totems work via one inventory click (ClickType.SWAP, button 40 = swap with offhand).
-     * This works for both hotbar and main inventory slots when the inventory menu is open,
-     * and via reflection for hotbar slots when no screen is open.
-     * Fallback: for hotbar totems without an open screen, use the swap-hands packet.
-     * Main inventory totems rely on the inventory-click method (requires screen open).
+     * 1.1.0: inventory totems work too. First choice for ANY slot (hotbar or main inventory): one click in the inventory menu,
+     * ClickType.SWAP with button 40 (= swap with the offhand), through Containers. Fallback for hotbar totems only: select the slot,
+     * send the swap-hands packet, select the old slot again.
      */
     private static void moveToOffhand(Minecraft mc, int invSlot) {
         int menuSlot = Containers.menuSlotOfInventoryIndex(invSlot);
-        // First choice: one inventory click "swap with offhand" (works for hotbar and main inventory through the screen)
         if (Containers.click(mc, menuSlot, 40, "SWAP")) {
             PvpLog.info("auto totem: swapped inventory slot " + invSlot + " (menu slot " + menuSlot + ") with the offhand");
             return;
         }
-        // Fallback for hotbar only: select slot, send swap-hands packet, select old slot again
         if (invSlot < 9) {
             int prev = mc.player.getInventory().getSelectedSlot();
             SlotSync.select(mc, invSlot);
@@ -91,9 +87,8 @@ final class AutoTotem {
             PvpLog.info("auto totem: swap-hands packet " + (sent ? "sent" : "NOT sent"));
             if (!sent && !warned) { warned = true; Steps.msg(mc, "PvP Macro: auto totem cannot move items on this version (see the log)"); }
         } else {
-            // Main inventory: inventory click is the primary method; if it failed above, inform the user
-            if (!warned) { warned = true; Steps.msg(mc, "PvP Macro: auto totem found totem in inventory but swap failed (ensure inventory screen is not open)"); }
-            PvpLog.info("auto totem: inventory click swap failed for main inventory slot " + invSlot);
+            PvpLog.info("auto totem: no container click available for an inventory totem; put a totem in the hotbar");
+            if (!warned) { warned = true; Steps.msg(mc, "PvP Macro: auto totem needs the totem in your hotbar on this version (see the log)"); }
         }
     }
 

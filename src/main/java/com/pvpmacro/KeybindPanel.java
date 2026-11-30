@@ -154,7 +154,7 @@ final class KeybindPanel {
     }
 
     // ================================================================== Presets tab
-    /** Selected preset name for preview (null = show active). */
+    /** Selected preset for a short status line (null = none). */
     private static String previewName = null;
 
     static List<MenuScreen.Row> presetRows() {
@@ -163,76 +163,43 @@ final class KeybindPanel {
         List<MenuScreen.Row> rows = new ArrayList<>();
         String active = store.active();
         boolean modified = !KeyBinds.matches(keysOf(store, active));
-        String shown = previewName != null ? previewName : active;
-        Map<String, String> shownKeys = keysOf(store, shown);
 
-        rows.add(MenuScreen.info("Active: " + active + (modified ? " (changed)" : "")));
-        rows.add(MenuScreen.info(!status.isEmpty() ? status
-                : store.isBuiltIn(active) ? KeyBinds.builtInInfo(active) : "Your own preset"));
+        rows.add(MenuScreen.info("Active: " + active + (modified ? " (edited)" : "")));
+        if (!status.isEmpty()) rows.add(MenuScreen.info(status));
 
-        // Preview of the selected (or active) preset's bindings
-        rows.add(MenuScreen.info("--- Preview: " + shown + " ---"));
-        if (shownKeys != null && !shownKeys.isEmpty()) {
-            StringBuilder line = new StringBuilder();
-            int n = 0;
-            for (KeyBinds.Entry e : KeyBinds.entries()) {
-                String keyName = shownKeys.get(e.id);
-                if (keyName == null) continue;
-                String shortKey = keyName.contains(".") ? keyName.substring(keyName.lastIndexOf('.') + 1) : keyName;
-                if (shortKey.equalsIgnoreCase("unknown") || shortKey.equalsIgnoreCase("unbound")) shortKey = "—";
-                String bit = e.label + "=" + shortKey;
-                if (line.length() + bit.length() > 28 && line.length() > 0) {
-                    rows.add(MenuScreen.info(line.toString()));
-                    line = new StringBuilder();
-                }
-                if (line.length() > 0) line.append("  ");
-                line.append(bit);
-                n++;
-            }
-            if (line.length() > 0) rows.add(MenuScreen.info(line.toString()));
-            if (n == 0) rows.add(MenuScreen.info("(uses factory defaults)"));
-        } else {
-            rows.add(MenuScreen.info("(factory defaults for every macro)"));
+        // Top action: save current macro keybinds as a new preset
+        rows.add(MenuScreen.action("+ Add new keybind preset", () -> startNaming(Naming.NEW, null)));
+
+        // Custom presets only (no built-in layouts in the menu)
+        if (store.userNames().isEmpty()) {
+            rows.add(MenuScreen.info("(no presets yet — add one above)"));
         }
-
-        // Built-in presets: click = select preview, second row button Apply
-        for (String name : KeyBinds.builtInNames()) {
-            final String n = name;
-            rows.add((s, x, y) -> {
-                boolean sel = n.equals(shown);
-                Ui.button(s, (sel ? "> " : "") + "[Built-in] " + n, x, y, 140, 20, () -> {
-                    previewName = n; status = "Selected " + n + " — press Apply to load"; rebuild();
-                });
-                Ui.button(s, "Apply", x + 142, y, 58, 20, () -> load(n, KeyBinds.builtInKeys(n)));
-            });
-        }
-        // User presets
         for (String name : store.userNames()) {
             final String n = name;
             final boolean confirm = n.equals(pendingDelete);
             rows.add((s, x, y) -> {
-                boolean sel = n.equals(shown);
-                Ui.button(s, (sel ? "> " : "") + n, x, y, 90, 20, () -> {
-                    previewName = n; status = "Selected " + n + " — press Apply to load"; rebuild();
-                });
+                boolean on = n.equals(active);
+                Ui.button(s, (on ? "> " : "") + n, x, y, 90, 20, () -> load(n, store.userKeys(n)));
                 Ui.button(s, "Apply", x + 92, y, 44, 20, () -> load(n, store.userKeys(n)));
                 Ui.button(s, "Rename", x + 138, y, 30, 20, () -> startNaming(Naming.RENAME, n));
                 Ui.button(s, confirm ? "Sure?" : "Del", x + 170, y, 30, 20, () -> {
-                    if (!n.equals(pendingDelete)) { pendingDelete = n; status = "Click Del again to remove " + n; rebuild(); return; }
+                    if (!n.equals(pendingDelete)) {
+                        pendingDelete = n;
+                        status = "Click Del again to remove " + n;
+                        rebuild();
+                        return;
+                    }
                     String err = store.delete(n);
                     pendingDelete = null;
-                    if (n.equals(previewName)) previewName = null;
                     status = err != null ? err : "Deleted " + n;
                     rebuild();
                 });
             });
         }
-        rows.add(MenuScreen.action("Save current keys as new preset", () -> startNaming(Naming.NEW, null)));
-        rows.add(MenuScreen.action("Reset to Default preset", () -> load(PresetStore.DEFAULT, KeyBinds.builtInKeys(PresetStore.DEFAULT))));
         return rows;
     }
 
-        private static Map<String, String> keysOf(PresetStore store, String name) {
+    private static Map<String, String> keysOf(PresetStore store, String name) {
         Map<String, String> keys = KeyBinds.builtInKeys(name);
         return keys != null ? keys : store.userKeys(name);
     }
@@ -240,15 +207,16 @@ final class KeybindPanel {
     private static void load(String name, Map<String, String> keys) {
         pendingDelete = null;
         capturing = -1;
-        if (keys == null) { status = "That preset is missing"; rebuild(); return; }
-        int failed = KeyBinds.apply(Minecraft.getInstance(), keys);
+        if (keys == null) { status = "Preset " + name + " has no keys"; rebuild(); return; }
+        Minecraft mc = Minecraft.getInstance();
+        int failed = KeyBinds.apply(mc, keys);
         String err = PresetStore.get().setActive(name);
         previewName = null;
-        status = failed > 0 ? "Loaded " + name + ", " + failed + " problem(s): see the log" : err != null ? err : "Loaded " + name;
+        status = failed > 0 ? "Applied " + name + ", " + failed + " problem(s)"
+                : err != null ? err : "Applied " + name;
         rebuild();
     }
 
-    // ---------------------------------------------------------------- naming (save as / rename)
     private static void startNaming(Naming mode, String from) {
         pendingDelete = null; capturing = -1; status = "";
         naming = mode; renameFrom = from; boxFailed = false; nameBox = null; nameInfo = null;
@@ -258,16 +226,19 @@ final class KeybindPanel {
     private static List<MenuScreen.Row> namingRows() {
         List<MenuScreen.Row> rows = new ArrayList<>();
         final boolean isNew = naming == Naming.NEW;
+        rows.add(MenuScreen.info(isNew
+                ? "Name this preset (saves your current macro keys)"
+                : "Rename preset"));
         rows.add((s, x, y) -> {
             nameBox = Ui.editBox(s, x, y, 200, 20, isNew ? suggestName() : renameFrom, PresetStore.MAX_NAME);
             boxFailed = nameBox == null;
         });
         rows.add((s, x, y) -> {
-            nameInfo = Ui.button(s, boxFailed ? "No text box here: auto name" : isNew ? "Type a name, then Save" : "Type the new name", x, y + 2, 200, 20, () -> { });
+            nameInfo = Ui.button(s, boxFailed ? "No text box: will auto-name" : "Type a name", x, y + 2, 200, 20, () -> { });
             Ui.setActive(nameInfo, false);
         });
         rows.add((s, x, y) -> {
-            Ui.button(s, isNew ? "Save" : "Rename", x, y + 4, 98, 20, KeybindPanel::confirmNaming);
+            Ui.button(s, isNew ? "Save preset" : "Rename", x, y + 4, 98, 20, KeybindPanel::confirmNaming);
             Ui.button(s, "Cancel", x + 102, y + 4, 98, 20, () -> { naming = Naming.NONE; status = ""; rebuild(); });
         });
         return rows;
@@ -286,11 +257,11 @@ final class KeybindPanel {
         PresetStore store = PresetStore.get();
         boolean isNew = naming == Naming.NEW;
         String text = nameBox != null ? Ui.getText(nameBox) : (isNew ? suggestName() : null);
-        if (text == null) { Ui.setLabel(nameInfo, "§cNo text box: cannot rename here"); return; }
+        if (text == null) { Ui.setLabel(nameInfo, "§cNo text box"); return; }
         String clean = PresetStore.cleanName(text);
         boolean overwrite = isNew && store.hasUser(clean);
         String err = isNew ? store.save(text, KeyBinds.snapshot()) : store.rename(renameFrom, text);
-        if (err != null) { Ui.setLabel(nameInfo, "§c" + err); return; }        // stay on this screen, the typed text is kept
+        if (err != null) { Ui.setLabel(nameInfo, "§c" + err); return; }
         status = isNew ? (overwrite ? "Overwrote " : "Saved ") + clean : "Renamed to " + clean;
         naming = Naming.NONE;
         rebuild();

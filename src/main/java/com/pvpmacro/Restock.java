@@ -4,19 +4,17 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
-import java.lang.reflect.Method;
 
 /**
- * Restock: any STACKABLE item in the hotbar (and offhand) that drops below restockBelowCount items
- * (default 32) is topped up from the biggest matching stack in the main inventory. One top-up per scan.
+ * NEW (1.1.0). Restock: any STACKABLE item in the hotbar (and offhand) that drops below restockBelowPercent of its max stack
+ * (default 50 = below half) is topped up from the biggest matching stack in the main inventory. One top-up per scan.
  * Done with three clicks in the player's inventory menu: pick up the source stack, put it on the low stack (that merges up
  * to the max), put whatever is left back where it came from. Toggle with the Restock key or the menu (config restockEnabled).
+ * 1.2.1: it never worked because every inventory click failed (see Containers); the logic itself was fine and is unchanged.
  */
 final class Restock {
     private static int cooldown = 0;
     private static int lastSrcMenu = 0;
-    private static Method sameStack;
-    private static boolean sameSearched = false;
 
     private Restock() {}
 
@@ -30,7 +28,7 @@ final class Restock {
 
     static void tick(Minecraft mc, boolean macroRunning) {
         Config c = Config.get();
-        if (!c.restockEnabled || macroRunning || mc.player == null || mc.gameMode == null || AutoTotem.screenOpen(mc)) return;
+        if (!c.restockEnabled || macroRunning || mc.player == null || mc.gameMode == null || AutoTotem.screenOpen(mc) || !Containers.playerMenuActive(mc)) return;
         if (cooldown > 0) { cooldown--; return; }
         cooldown = Math.max(1, c.restockCheckTicks);
         if (!Containers.cursorEmpty(mc)) {
@@ -56,8 +54,7 @@ final class Restock {
         if (target.isEmpty()) return false;
         int max = target.getMaxStackSize();
         if (max <= 1) return false;                                              // not stackable
-        int threshold = Math.min(c.restockBelowCount, max);
-        if (target.getCount() >= threshold) return false; // not low enough
+        if (target.getCount() * 100 >= max * c.restockBelowPercent) return false; // not low enough
         if (ignored(target)) return false;
 
         int src = -1, best = 0;                                                  // biggest matching stack in the main inventory
@@ -87,16 +84,8 @@ final class Restock {
         return false;
     }
 
-    /** Same item AND same components (so different tipped arrows or enchanted books are not mixed); item-only if that call is missing. */
+    /** Same item AND same components (so different tipped arrows or enchanted books are not mixed). */
     private static boolean same(ItemStack a, ItemStack b) {
-        if (!sameSearched) {
-            sameSearched = true;
-            try { sameStack = ItemStack.class.getMethod("isSameItemSameComponents", ItemStack.class, ItemStack.class); }
-            catch (ReflectiveOperationException e) { PvpLog.info("isSameItemSameComponents not found, comparing items only"); }
-        }
-        if (sameStack != null) {
-            try { return (Boolean) sameStack.invoke(null, a, b); } catch (ReflectiveOperationException | RuntimeException ignored) { }
-        }
-        return a.is(b.getItem());
+        return ItemStack.isSameItemSameComponents(a, b);
     }
 }

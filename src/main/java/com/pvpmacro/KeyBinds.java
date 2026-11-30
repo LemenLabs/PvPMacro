@@ -64,7 +64,7 @@ final class KeyBinds {
 
         LinkedHashMap<String, Integer> clean = new LinkedHashMap<>();
         for (String id : new String[]{"stun_slam", "sword_swap", "breach_swap", "lunge_swap", "riptide_mace", "elytra_mace",
-                                      "insta_cart", "expo", "pearl_catch", "auto_totem", "restock"}) clean.put(id, GLFW.GLFW_KEY_UNKNOWN);
+                                      "insta_cart", "expo", "pearl_catch", "auto_totem", "restock", "auto_tool", "preset_cycle"}) clean.put(id, GLFW.GLFW_KEY_UNKNOWN);
         BUILTIN.put("Clean Slate", clean);
         BUILTIN_INFO.put("Clean Slate", "Everything unbound except Backspace (cancel) and Right Shift (menu)");
     }
@@ -114,7 +114,7 @@ final class KeyBinds {
 
     static boolean isDefault(Entry e) { return currentName(e).equals(nameOfCode(e.defaultKey)); }
 
-    private static String nameOfCode(int glfwKey) { return keyOf(glfwKey).getName(); }
+    static String nameOfCode(int glfwKey) { return keyOf(glfwKey).getName(); }
 
     /** id -> key name for every keybind right now. */
     static Map<String, String> snapshot() {
@@ -188,6 +188,20 @@ final class KeyBinds {
         }
         if (!commit(mc)) failed++;
         return failed;
+    }
+
+    /** Switches to the next preset (built-ins first, then the player's own, wrapping around). Returns a message for the action bar. */
+    static String cyclePreset(Minecraft mc) {
+        PresetStore store = PresetStore.get();
+        List<String> all = new ArrayList<>(builtInNames());
+        all.addAll(store.userNames());
+        String next = all.get((Math.max(0, all.indexOf(store.active())) + 1) % all.size());
+        Map<String, String> keys = builtInKeys(next);
+        if (keys == null) keys = store.userKeys(next);
+        if (keys == null) return "preset " + next + " is missing";
+        int failed = apply(mc, keys);
+        store.setActive(next);
+        return "preset: " + next + (failed > 0 ? " (" + failed + " problem(s), see the log)" : "");
     }
 
     // ------------------------------------------------------------------ conflicts

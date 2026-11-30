@@ -1,0 +1,19 @@
+PvPMacro update — replace these paths in your repo (overwrite).
+
+Removed
+- Sort Inventory (InventorySort.java deleted; menu row, keybind, lang, tick hooks removed)
+- Timing "Elytra mace mode" cycle (replaced by General toggle)
+
+Changed behaviour
+- Lunge min hold default = 10 ticks (wind charge stays selected at least 10 ticks after the attack)
+- Riptide Mace: only needs a mace — remembers current slot, swaps to mace, hits, swaps back (no trident)
+- Manual Elytra Mace: General tab toggle ON = unequip elytra (equip chestplate) → mace hit → re-equip elytra
+  OFF = packet glide mode
+- Presets tab reworked: select to preview every binding (conflicts marked), Apply loads real keys,
+  custom Save / Rename / Del, built-ins vs custom sections
+
+Files in this package
+  src/main/java/com/pvpmacro/*.java  (no InventorySort)
+  src/main/resources/assets/pvpmacro/lang/en_us.json
+
+Also keep Auto Tool (not removed).

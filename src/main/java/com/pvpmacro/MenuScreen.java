@@ -94,6 +94,8 @@ public class MenuScreen extends Screen {
                 r.add(ints("Stun slam gap", () -> c.stunSlamGapTicks, v -> c.stunSlamGapTicks = v, 0, 10, 1));
                 r.add(ints("Lunge select wait", () -> c.lungeSwitchWaitTicks, v -> c.lungeSwitchWaitTicks = v, 0, 10, 1));
                 r.add(ints("Lunge click wait", () -> c.lungeClickWaitTicks, v -> c.lungeClickWaitTicks = v, 0, 5, 1));
+                r.add(ints("Lunge min hold (ticks)", () -> c.lungeMinHoldTicks, v -> c.lungeMinHoldTicks = v, 0, 40, 1));
+                r.add(ints("Riptide wait (ticks)", () -> c.riptideArmTicks, v -> c.riptideArmTicks = v, 5, 600, 5));
                 r.add(ints("Lunge max hold (ticks)", () -> c.lungeHoldMaxTicks, v -> c.lungeHoldMaxTicks = v, 5, 600, 5));
                 r.add(ints("Camera sync", () -> c.aimSyncTicks, v -> c.aimSyncTicks = v, 1, 10, 1));
                 r.add(ints("Xbow step gap", () -> c.expoGapTicks, v -> c.expoGapTicks = v, 0, 10, 1));
@@ -103,8 +105,6 @@ public class MenuScreen extends Screen {
                 r.add(cycle("Pearl mode", () -> c.pearlCatchMode, v -> c.pearlCatchMode = v, "aim", "straight"));
                 r.add(ints("Pearl delay (straight)", () -> c.pearlCatchDelayTicks, v -> c.pearlCatchDelayTicks = v, 0, 40, 1));
                 r.add(ints("Pearl find wait", () -> c.pearlFindTicks, v -> c.pearlFindTicks = v, 1, 20, 1));
-                r.add(cycle("Elytra mace mode", () -> c.elytraMaceMode, v -> c.elytraMaceMode = v, "packet", "chestplate"));
-                // chestplate = Manual: equip chestplate (drop elytra) → mace hit → re-equip elytra + glide
                 break;
             case TAB_KEYBINDS:
                 r.addAll(KeybindPanel.keybindRows());
@@ -116,8 +116,10 @@ public class MenuScreen extends Screen {
                 r.add(toggle("Auto totem", () -> c.autoTotemEnabled, v -> c.autoTotemEnabled = v));
                 r.add(toggle("Totem replaces offhand", () -> c.autoTotemReplaceOffhand, v -> c.autoTotemReplaceOffhand = v));
                 r.add(ints("Totem delay (ticks)", () -> c.autoTotemDelayTicks, v -> c.autoTotemDelayTicks = v, 0, 20, 1));
+                r.add(toggle("Auto tool", () -> c.autoToolEnabled, v -> c.autoToolEnabled = v));
+                r.add(ints("Tool return (ticks)", () -> c.autoToolReturnTicks, v -> c.autoToolReturnTicks = v, 0, 40, 1));
                 r.add(toggle("Restock", () -> c.restockEnabled, v -> c.restockEnabled = v));
-                r.add(ints("Restock below (items)", () -> c.restockBelowCount, v -> c.restockBelowCount = v, 1, 64, 1));
+                r.add(ints("Restock below (%)", () -> c.restockBelowPercent, v -> c.restockBelowPercent = v, 5, 95, 5));
                 r.add(toggle("Restock hotbar", () -> c.restockHotbar, v -> c.restockHotbar = v));
                 r.add(toggle("Restock offhand", () -> c.restockOffhand, v -> c.restockOffhand = v));
                 r.add(ints("Restock delay (ticks)", () -> c.restockDelayTicks, v -> c.restockDelayTicks = v, 1, 40, 1));
@@ -128,6 +130,10 @@ public class MenuScreen extends Screen {
                 r.add(ints("Queued key presses", () -> c.chainQueueSize, v -> c.chainQueueSize = v, 0, 5, 1));
                 r.add(toggle("Elytra guard", () -> c.elytraGuard, v -> c.elytraGuard = v));
                 r.add(toggle("Mace macros in flight", () -> c.flightMaceMacros, v -> c.flightMaceMacros = v));
+                r.add(toggle("Manual Elytra Mace", () -> c.manualElytraMace, v -> {
+                    c.manualElytraMace = v;
+                    c.elytraMaceMode = v ? "chestplate" : "packet";
+                }));
                 r.add(toggle("Pause Attribute Swap", () -> c.attributeSwapCompat, v -> c.attributeSwapCompat = v));
                 r.add(toggle("Log every step", () -> c.logSteps, v -> c.logSteps = v));
                 r.add(toggle("Progress line", () -> c.showProgress, v -> c.showProgress = v));

@@ -180,11 +180,14 @@ public final class Steps {
      * a screen opened, or the player picked another hotbar slot themselves (then nothing is forced back). Never selects anything itself,
      * so it cannot cause extra swaps; it only waits.
      */
-    public static Step holdBase(java.util.function.BooleanSupplier keyDown, SlotMemo base, java.util.function.IntSupplier maxTicks) {
+    public static Step holdBase(java.util.function.BooleanSupplier keyDown, SlotMemo base,
+                                java.util.function.IntSupplier minTicks, java.util.function.IntSupplier maxTicks) {
         return new Step() {
             int ticks = 0;
             @Override public int run(Minecraft mc) {
-                if (!keyDown.getAsBoolean()) { PvpLog.info("hold: key released after " + ticks + " tick(s)"); return 0; }
+                // The base item must stay selected at least minTicks after the attack even if the key is let go at once (equip cooldown / server tick),
+                // otherwise a quick tap un-equips the wind charge before the lunge happens.
+                if (!keyDown.getAsBoolean() && ticks >= minTicks.getAsInt()) { PvpLog.info("hold: key released, ended after " + ticks + " tick(s)"); return 0; }
                 if (AutoTotem.screenOpen(mc)) { PvpLog.info("hold: a screen opened, ending the hold"); return 0; }
                 if (base.slot >= 0 && mc.player.getInventory().getSelectedSlot() != base.slot) {
                     PvpLog.info("hold: you changed the hotbar slot yourself, ending the hold without forcing a slot");
@@ -194,6 +197,54 @@ public final class Steps {
                 int cap = Math.min(HOLD_HARD_CAP_TICKS, Math.max(1, maxTicks.getAsInt()));
                 if (++ticks > cap) { PvpLog.info("hold: reached the " + cap + " tick limit, ending the hold"); return 0; }
                 return Step.HOLD;
+            }
+        };
+    }
+
+    // ---------- riptide mace (1.2.0) ----------
+    private static boolean spinning(Minecraft mc) {
+        try { return Boolean.TRUE.equals(Reflect.invokeAny(mc.player, new String[]{"isAutoSpinAttack"})); }
+        catch (ReflectiveOperationException e) { throw new IllegalStateException("cannot read the riptide state: " + e, e); }
+    }
+
+    /** True when another living entity touches the player's body (the riptide spin hits whatever it runs into). */
+    private static boolean touchingEntity(Minecraft mc) throws ReflectiveOperationException {
+        double x = comp(mc.player, "x"), y = comp(mc.player, "y"), z = comp(mc.player, "z");
+        AABB box = new AABB(x - 1.1, y - 0.4, z - 1.1, x + 1.1, y + 2.2, z + 1.1);
+        for (net.minecraft.world.entity.LivingEntity e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, box)) {
+            if (e != mc.player && e.isAlive()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * NEW (1.2.0). Riptide Mace: waits (armTicks at most) for the riptide spin to start, then the moment the spin runs into an entity it selects
+     * the mace (attribute swap, NO click) and keeps it until the spin ends; the runner then restores your starting item.
+     * Aborts with a message if no spin starts in time or there is no mace in the hotbar.
+     */
+    public static Step riptideHitSwap(Predicate<ItemStack> mace, java.util.function.IntSupplier armTicks) {
+        return new Step() {
+            int ticks = 0;
+            boolean spun = false, swapped = false;
+            @Override public int run(Minecraft mc) {
+                try {
+                    if (ticks == 0 && findHotbar(mc, mace) < 0) { msg(mc, "PvP Macro: no mace in hotbar"); return Step.ABORT; }
+                    if (AutoTotem.screenOpen(mc)) return 0;
+                    boolean spin = spinning(mc);
+                    if (!spun) {
+                        if (spin) { spun = true; PvpLog.info("riptide: spin started after " + ticks + " tick(s)"); }
+                        else if (++ticks > armTicks.getAsInt()) { msg(mc, "PvP Macro: no riptide started, cancelled"); return Step.ABORT; }
+                        else return Step.HOLD;
+                    }
+                    if (!spin) { PvpLog.info("riptide: spin ended"); return 0; }
+                    if (!swapped && touchingEntity(mc)) {
+                        int m = findHotbar(mc, mace);
+                        if (m >= 0) { SlotSync.select(mc, m); swapped = true; PvpLog.info("riptide: hit, swapped to the mace (slot " + m + ")"); }
+                    }
+                    return ++ticks > HOLD_HARD_CAP_TICKS ? 0 : Step.HOLD;
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("riptide mace failed: " + e, e);
+                }
             }
         };
     }

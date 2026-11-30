@@ -26,6 +26,8 @@ public class PvpMacroMod implements ClientModInitializer {
     private KeyMapping autoTotemKey;
     private KeyMapping restockKey;
     private KeyMapping menuKey;
+    private KeyMapping presetKey;
+    private KeyMapping autoToolKey;
     private final List<String> ids = new ArrayList<>();
     private KeyMapping.Category category;
     private int glideTicks = 0;
@@ -56,13 +58,15 @@ public class PvpMacroMod implements ClientModInitializer {
         // Auto totem toggle and restock toggle: unbound by default (bind them in the menu's Keybinds tab or in Controls). Menu key: Right Shift.
         autoTotemKey = KeyBinds.register("auto_totem", "Auto Totem", GLFW.GLFW_KEY_UNKNOWN, category);
         restockKey = KeyBinds.register("restock", "Restock", GLFW.GLFW_KEY_UNKNOWN, category);
+        autoToolKey = KeyBinds.register("auto_tool", "Auto Tool", GLFW.GLFW_KEY_UNKNOWN, category);
+        presetKey = KeyBinds.register("preset_cycle", "Next Preset", GLFW.GLFW_KEY_UNKNOWN, category);
         menuKey = KeyBinds.register("open_menu", "Open Menu", GLFW.GLFW_KEY_RIGHT_SHIFT, category);
 
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 
     private void tick(Minecraft mc) {
-        if (mc.player == null) { runner.reset(); glideTicks = 0; return; }   // left the world: drop any half-run macro
+        if (mc.player == null) { runner.reset(); glideTicks = 0;  return; }   // left the world: drop any half-run macro
 
         if (cancelKey.consumeClick()) runner.cancel(mc);
         for (int i = 0; i < keys.size(); i++) {
@@ -75,9 +79,16 @@ public class PvpMacroMod implements ClientModInitializer {
         Diagnostics.runOnce(mc);
         runner.tick(mc);
         if (autoTotemKey.consumeClick()) AutoTotem.toggle(mc);
-        AutoTotem.tick(mc, runner.running());
+        if (autoToolKey.consumeClick()) AutoToolSwitch.toggle(mc);
+        if (presetKey.consumeClick()) {
+            if (runner.running()) Steps.msg(mc, "PvP Macro: finish the running macro before switching presets");
+            else Steps.msg(mc, "PvP Macro: " + KeyBinds.cyclePreset(mc));
+        }
+        boolean busy = runner.running();
+        AutoTotem.tick(mc, busy);
         if (restockKey.consumeClick()) Restock.toggle(mc);
-        Restock.tick(mc, runner.running());
+        Restock.tick(mc, busy);
+        AutoToolSwitch.tick(mc, runner.running());
         if (menuKey.consumeClick() && !AutoTotem.screenOpen(mc)) Ui.setScreen(mc, new MenuScreen());
         MenuScreen.tickFallback(mc);
 

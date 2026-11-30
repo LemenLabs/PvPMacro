@@ -30,7 +30,8 @@ public class Config {
     public int pearlCatchDelayTicks = 6;         // pearl catch: ticks between the pearl and the wind charge (6 = about a third of a second)
 
     // ---- added in 1.0.4 ----
-    public String elytraMaceMode = "packet";    // "packet" = exit glide by packet, mace hit, resume glide (all on one tick); "chestplate" = old hotbar chestplate swap
+    public String elytraMaceMode = "packet";    // "packet" | "chestplate" (synced from manualElytraMace)
+    public boolean manualElytraMace = false;     // General toggle: ON = chestplate sequence (unequip ely → mace hit → equip ely), OFF = packet mode
 
     // ---- added in 1.0.5 ----
     public int configVersion = 0;                 // used once to move old saved values to new defaults
@@ -50,9 +51,7 @@ public class Config {
     // ---- added in 1.1.0 ----
     public boolean autoTotemEnabled = false;     // auto totem on/off (also toggled by its key or the menu)
     public boolean restockEnabled = false;       // restock on/off
-    public int restockBelowCount = 32;           // restock when a stackable hotbar/offhand stack has fewer than this many items (1–64, step 1)
-    /** @deprecated loaded from old configs only; migrated to restockBelowCount on load */
-    public int restockBelowPercent = 0;
+    public int restockBelowPercent = 50;         // restock when a stackable hotbar/offhand stack is below this percent of its max stack (50 = below half)
     public boolean restockHotbar = true;         // restock hotbar stacks
     public boolean restockOffhand = true;        // restock the offhand stack
     public int restockDelayTicks = 6;            // pause after each top-up
@@ -61,6 +60,15 @@ public class Config {
     public java.util.Map<String, Boolean> macroEnabled = new java.util.HashMap<>(); // menu: macro id -> on/off (missing = on)
 
     // ---- added in 1.2.0 ----
+    public int lungeMinHoldTicks = 10;           // lunge swap: wind charge stays selected at least this long after the attack (default 10 ticks)
+    public int riptideArmTicks = 100;            // riptide mace: after pressing the key, how long to wait for a riptide to start (100 = 5 seconds)
+
+    // ---- added in 1.2.1 ----
+    public boolean autoToolEnabled = false;      // auto tool on/off (also toggled by its key or the menu)
+    public int autoToolReturnTicks = 5;          // auto tool: ticks after you stop mining before the previous slot comes back
+    public String sortMode = "category";         // sort inventory: "category", "id" or "quantity"
+    public int sortStepsPerTick = 1;             // sort inventory: swap/merge steps per tick (1 = gentle, safe on anti-cheat servers)
+
     public int lungeHoldMaxTicks = 100;          // lunge swap: the wind charge stays selected while the key is held, but never longer than this after the attack (100 = 5 seconds)
 
     // ---- added in 1.2.1 / Bow Boost ----
@@ -106,11 +114,7 @@ public class Config {
             instance.progressInChat = false;
         }
         instance.configVersion = CURRENT_VERSION;   // 1.2.0: old bow boost keys in the file are simply dropped on the next save
-        // migrate old percent → approximate count (50% of 64 ≈ 32)
-        if (instance.restockBelowCount <= 0 && instance.restockBelowPercent > 0) {
-            instance.restockBelowCount = Math.max(1, Math.min(64, instance.restockBelowPercent * 64 / 100));
-        }
-        instance.restockBelowCount = Math.max(1, Math.min(64, instance.restockBelowCount));
+        instance.restockBelowPercent = Math.max(5, Math.min(95, instance.restockBelowPercent));
         instance.restockDelayTicks = Math.max(1, instance.restockDelayTicks);
         instance.restockCheckTicks = Math.max(2, instance.restockCheckTicks);
         if (instance.restockIgnore == null) instance.restockIgnore = new java.util.ArrayList<>();
@@ -125,6 +129,15 @@ public class Config {
         instance.lungeClickWaitTicks = Math.max(0, instance.lungeClickWaitTicks);
         instance.lungeHoldMaxTicks = Math.max(1, Math.min(Steps.HOLD_HARD_CAP_TICKS, instance.lungeHoldMaxTicks == 0 ? 100 : instance.lungeHoldMaxTicks));
         instance.attributeSettleTicks = Math.max(0, instance.attributeSettleTicks);
+        instance.lungeMinHoldTicks = Math.max(0, Math.min(40, instance.lungeMinHoldTicks == 0 ? 10 : instance.lungeMinHoldTicks));
+        // keep mode string in sync with the General toggle
+        if (instance.manualElytraMace) instance.elytraMaceMode = "chestplate";
+        else if ("chestplate".equalsIgnoreCase(instance.elytraMaceMode)) instance.manualElytraMace = true;
+        else instance.elytraMaceMode = "packet";
+        instance.riptideArmTicks = Math.max(5, Math.min(600, instance.riptideArmTicks == 0 ? 100 : instance.riptideArmTicks));
+        instance.autoToolReturnTicks = Math.max(0, Math.min(40, instance.autoToolReturnTicks));
+        instance.sortStepsPerTick = Math.max(1, Math.min(5, instance.sortStepsPerTick == 0 ? 1 : instance.sortStepsPerTick));
+        if (instance.sortMode == null || !(instance.sortMode.equals("id") || instance.sortMode.equals("quantity"))) instance.sortMode = "category";
         instance.expoGapTicks = Math.max(0, instance.expoGapTicks);
         instance.pearlCatchDelayTicks = Math.max(0, instance.pearlCatchDelayTicks);
         if (instance.elytraMaceMode == null || !instance.elytraMaceMode.equalsIgnoreCase("chestplate")) instance.elytraMaceMode = "packet";

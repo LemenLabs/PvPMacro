@@ -27,7 +27,7 @@ public final class Combos {
         Minecraft mc = Minecraft.getInstance();
         return c().flightMaceMacros && mc != null && mc.player != null && mc.player.isFallFlying()
                 && mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)
-                && !"chestplate".equalsIgnoreCase(c().elytraMaceMode);
+                && !c().manualElytraMace && !"chestplate".equalsIgnoreCase(c().elytraMaceMode);
     }
 
     /** Axe swap + click on one tick, mace swap + click on the next tick (stunSlamGapTicks adds extra ticks between). While gliding: with the glide exit/resume. */
@@ -102,17 +102,16 @@ public final class Combos {
                        slot("spear", withEnchant(SPEAR, Enchantments.LUNGE), SPEAR), clickAttack(),
                        waitTicks(() -> c().lungeClickWaitTicks),
                        backToBase(base),
-                       holdBase(keyDown, base, () -> c().lungeHoldMaxTicks));
+                       holdBase(keyDown, base, () -> c().lungeMinHoldTicks, () -> c().lungeHoldMaxTicks));
     }
 
     /**
-     * Riptide Mace: remember whatever is currently selected, swap to mace, hit, swap back.
-     * Does NOT require a trident (or any specific item) in the hotbar — only a mace.
+     * Riptide Mace: remember current hotbar slot, swap to mace, hit, swap back.
+     * Does not require a trident (or any other item) — only a mace in the hotbar.
      */
     public static List<Step> riptideMace() {
         Steps.SlotMemo base = new Steps.SlotMemo();
         return List.of(
-                // remember the currently selected hotbar slot (no item search)
                 mc -> {
                     if (mc.player == null) return Step.ABORT;
                     base.slot = mc.player.getInventory().getSelectedSlot();
@@ -134,8 +133,8 @@ public final class Combos {
         if (!mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) {
             return List.of(abortWith("PvP Macro: elytra mace needs the elytra equipped"));
         }
-        if ("chestplate".equalsIgnoreCase(c().elytraMaceMode)) {
-            // Manual sequence: chestplate on (elytra → hotbar) → mace hit → elytra back on
+        if (c().manualElytraMace || "chestplate".equalsIgnoreCase(c().elytraMaceMode)) {
+            // Manual: unequip elytra (equip chestplate) → mace hit → re-equip elytra
             return List.of(
                     slot("chestplate", chestplate()), use(),
                     slot("mace", MACE), attack(),

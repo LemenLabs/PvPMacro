@@ -12,5 +12,7 @@
   "key.pvpmacro.auto_totem": "Toggle Auto Totem",
   "key.pvpmacro.cancel": "Cancel Macro",
   "key.pvpmacro.restock": "Toggle Restock",
-  "key.pvpmacro.open_menu": "Open Menu"
+  "key.pvpmacro.open_menu": "Open Menu",
+  "key.pvpmacro.auto_tool": "Toggle Auto Tool",
+  "key.pvpmacro.preset_cycle": "Next Preset"
 }

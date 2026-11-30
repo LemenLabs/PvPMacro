@@ -90,7 +90,7 @@ public final class Steps {
 
     /** Wait n ticks, written the way a returned delay works: 0 = same tick, 1 = next tick (NEXT_TICK), n = (n-1). */
     static int ticksToDelay(int n) { return n <= 0 ? 0 : n == 1 ? Step.NEXT_TICK : n - 1; }
-    public static Predicate<ItemStack> chestplate() { return s -> s.is(ItemTags.CHEST_ARMOR); }
+    public static Predicate<ItemStack> chestplate() { return s -> s.is(ItemTags.CHEST_ARMOR) && !s.is(Items.ELYTRA); }
     public static Predicate<ItemStack> withEnchant(Predicate<ItemStack> base, ResourceKey<Enchantment> key) {
         return s -> base.test(s) && hasEnchant(s, key);
     }
@@ -480,6 +480,28 @@ public final class Steps {
             conn.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
             memo.exited = true;
             PvpLog.info("exitGlide: sent START_FALL_FLYING while gliding (server leaves the glide)");
+            return 0;
+        };
+    }
+
+    /**
+     * Manual Elytra Mace finish: after the elytra has been re-equipped, ask the server to begin
+     * gliding again. Unlike resumeGlide(), this does not require a preceding packet-based exit.
+     */
+    public static Step startFallFlying() {
+        return mc -> {
+            if (mc.player == null || mc.getConnection() == null) {
+                PvpLog.info("startFallFlying skipped: no player or connection");
+                return Step.ABORT;
+            }
+            if (!mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(Items.ELYTRA)) {
+                msg(mc, "PvP Macro: elytra was not equipped; cannot start flying");
+                PvpLog.info("startFallFlying aborted: elytra is not equipped");
+                return Step.ABORT;
+            }
+            mc.getConnection().send(new ServerboundPlayerCommandPacket(
+                    mc.player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+            PvpLog.info("startFallFlying: sent START_FALL_FLYING after manual chest swap");
             return 0;
         };
     }

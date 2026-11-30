@@ -43,39 +43,63 @@ final class KeybindPanel {
 
     // ================================================================== Keybinds tab
     static List<MenuScreen.Row> keybindRows() {
-        Minecraft mc = Minecraft.getInstance();
         List<MenuScreen.Row> rows = new ArrayList<>();
-        List<KeyBinds.Entry> entries = KeyBinds.entries();
-        Map<KeyBinds.Entry, List<String>> clashes = KeyBinds.conflicts(mc);
-
-        rows.add(MenuScreen.info(!status.isEmpty() ? status
-                : capturing >= 0 ? "Press the new key (Del = unbind)" : "Click a key, then press the new one"));
-        for (String line : conflictLines(entries, clashes)) rows.add(MenuScreen.info(line));
-
-        for (int i = 0; i < entries.size(); i++) {
-            final int index = i;
-            final KeyBinds.Entry e = entries.get(i);
-            final boolean clash = clashes.containsKey(e);
-            rows.add((s, x, y) -> {
-                String key = capturing == index ? "> press a key <" : KeyBinds.display(e);
-                Ui.button(s, (clash ? "§c! §r" : "") + e.label + ": " + key, x, y, 156, 20, () -> toggleCapture(index));
-                Object reset = Ui.button(s, "Reset", x + 160, y, 40, 20, () -> {
-                    boolean ok = KeyBinds.reset(Minecraft.getInstance(), e);
-                    capturing = -1;
-                    status = ok ? e.label + " reset to " + KeyBinds.display(e) : "Reset failed (see the log)";
-                    rebuild();
-                });
-                Ui.setActive(reset, !KeyBinds.isDefault(e));
-            });
-        }
-        rows.add(MenuScreen.action("Reset ALL keybinds", () -> {
+        rows.add(MenuScreen.info("Use Minecraft's own Controls screen to change PvP Macro keys."));
+        rows.add(MenuScreen.action("Open Minecraft Keybind Settings", KeybindPanel::openNativeControls));
+        rows.add(MenuScreen.action("Reset ALL PvP Macro keys", () -> {
             boolean ok = KeyBinds.resetAll(Minecraft.getInstance());
-            PresetStore.get().setActive(PresetStore.DEFAULT);
-            capturing = -1;
-            status = ok ? "All keybinds reset to default" : "Reset finished with errors (see the log)";
+            status = ok ? "All PvP Macro keys reset to defaults" : "Reset failed (see latest.log)";
             rebuild();
         }));
         return rows;
+    }
+
+    /**
+     * Open the real vanilla keybind screen. Its buttons implement the same click-to-rebind,
+     * conflict highlighting and reset behaviour as every other Minecraft control.
+     */
+    private static void openNativeControls() {
+        Minecraft mc = Minecraft.getInstance();
+        try {
+            String[] candidates = {
+                "net.minecraft.client.gui.screens.options.controls.KeyBindsScreen",
+                "net.minecraft.client.gui.screens.options.controls.KeybindsScreen"
+            };
+            for (String name : candidates) {
+                try {
+                    Class<?> screenClass = Class.forName(name);
+                    for (java.lang.reflect.Constructor<?> ctor : screenClass.getDeclaredConstructors()) {
+                        Class<?>[] p = ctor.getParameterTypes();
+                        if (p.length == 2 && p[0].isAssignableFrom(MenuScreen.class)
+                                && p[1].isInstance(mc.options)) {
+                            ctor.setAccessible(true);
+                            Object screen = ctor.newInstance(MenuScreen.current, mc.options);
+                            Ui.setScreen(mc, (net.minecraft.client.gui.screens.Screen) screen);
+                            return;
+                        }
+                    }
+                } catch (ClassNotFoundException ignored) {
+                    // Try the next known vanilla class name.
+                }
+            }
+            // Fallback: at least open vanilla Options; the user can select Controls there.
+            Class<?> optionsScreen = Class.forName("net.minecraft.client.gui.screens.options.OptionsScreen");
+            for (java.lang.reflect.Constructor<?> ctor : optionsScreen.getDeclaredConstructors()) {
+                Class<?>[] p = ctor.getParameterTypes();
+                if (p.length == 2 && p[0].isAssignableFrom(MenuScreen.class)
+                        && p[1].isInstance(mc.options)) {
+                    ctor.setAccessible(true);
+                    Object screen = ctor.newInstance(MenuScreen.current, mc.options);
+                    Ui.setScreen(mc, (net.minecraft.client.gui.screens.Screen) screen);
+                    return;
+                }
+            }
+            throw new NoSuchMethodException("Could not find the vanilla keybind/options screen constructor");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            PvpLog.info("could not open vanilla keybind screen: " + e);
+            status = "Could not open Minecraft Controls (see latest.log)";
+            rebuild();
+        }
     }
 
     /** "! Stun Slam / Sword Swap: Z", at most two lines (+ a count). Each clashing key is listed once. */
@@ -210,10 +234,13 @@ final class KeybindPanel {
         if (keys == null) { status = "Preset " + name + " has no keys"; rebuild(); return; }
         Minecraft mc = Minecraft.getInstance();
         int failed = KeyBinds.apply(mc, keys);
-        String err = PresetStore.get().setActive(name);
         previewName = null;
-        status = failed > 0 ? "Applied " + name + ", " + failed + " problem(s)"
-                : err != null ? err : "Applied " + name;
+        if (failed > 0) {
+            status = "Could not fully apply " + name + " (" + failed + " problem(s)); previous active preset kept";
+        } else {
+            String err = PresetStore.get().setActive(name);
+            status = err != null ? err : "Applied " + name;
+        }
         rebuild();
     }
 

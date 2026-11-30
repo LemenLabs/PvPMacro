@@ -133,12 +133,20 @@ public final class Combos {
         if (!mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) {
             return List.of(abortWith("PvP Macro: elytra mace needs the elytra equipped"));
         }
-        if (c().manualElytraMace || "chestplate".equalsIgnoreCase(c().elytraMaceMode)) {
-            // Manual: unequip elytra (equip chestplate) → mace hit → re-equip elytra
+        if (c().manualElytraMace || "chestplate".equalsIgnoreCase(c().elytraMaceMode)
+                || "manual".equalsIgnoreCase(c().elytraMaceMode)) {
+            // Manual sequence: equip chestplate, allow the equipment swap to reach the server,
+            // hit with the mace, re-equip the elytra, then explicitly request a new glide.
+            // Each equipment action is separated by a tick so the server sees the correct chest item
+            // before the next action is sent.
             return List.of(
                     slot("chestplate", chestplate()), use(),
+                    waitTicks(() -> 2),
                     slot("mace", MACE), attack(),
-                    slot("elytra", item(Items.ELYTRA)), use()
+                    waitTicks(() -> 1),
+                    slot("elytra", item(Items.ELYTRA)), use(),
+                    waitTicks(() -> 2),
+                    startFallFlying()
             );
         }
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("elytramaceattack")) {

@@ -97,15 +97,18 @@ final class KeyBinds {
 
     /** The key as Minecraft writes it in options.txt, e.g. "key.keyboard.z". Empty if it cannot be read. */
     static String currentName(Entry e) {
-        try { return String.valueOf(Reflect.invoke(e.mapping, "saveString")); }
-        catch (ReflectiveOperationException | RuntimeException x) { return ""; }
+        try { return String.valueOf(invokeCompat(e.mapping, "saveString")); }
+        catch (ReflectiveOperationException | RuntimeException x) {
+            PvpLog.info("keybinds: cannot read current key for " + e.id + ": " + x);
+            return "";
+        }
     }
 
     static boolean isUnbound(Entry e) { String n = currentName(e); return n.isEmpty() || n.equals(unboundName()); }
 
     /** The key as shown to the player ("Z", "Right Shift", "Not bound"). */
     static String display(Entry e) {
-        try { return ((Component) Reflect.invoke(e.mapping, "getTranslatedKeyMessage")).getString(); }
+        try { return ((Component) invokeCompat(e.mapping, "getTranslatedKeyMessage")).getString(); }
         catch (ReflectiveOperationException | RuntimeException x) {
             String n = currentName(e);
             return n.isEmpty() ? "?" : n.substring(n.lastIndexOf('.') + 1).toUpperCase();
@@ -144,14 +147,36 @@ final class KeyBinds {
 
     // ------------------------------------------------------------------ changing
     static boolean setKey(Entry e, InputConstants.Key key) {
-        try { Reflect.invoke(e.mapping, "setKey", key); return true; }
-        catch (ReflectiveOperationException | RuntimeException x) { PvpLog.info("keybinds: setKey failed for " + e.id + ": " + x); return false; }
+        try {
+            invokeCompat(e.mapping, "setKey", InputConstants.Key.class, key);
+            String actual = currentName(e);
+            if (!key.getName().equals(actual)) {
+                PvpLog.info("keybinds: setKey verification failed for " + e.id + " (wanted "
+                        + key.getName() + ", got " + actual + ")");
+                return false;
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException x) {
+            PvpLog.info("keybinds: setKey failed for " + e.id + ": " + x);
+            return false;
+        }
     }
 
     static boolean setKeyByName(Entry e, String keyName) {
         try {
-            Object key = InputConstants.class.getMethod("getKey", String.class).invoke(null, keyName);
-            return setKey(e, (InputConstants.Key) key);
+            Object key;
+            try {
+                key = InputConstants.class.getMethod("getKey", String.class).invoke(null, keyName);
+            } catch (NoSuchMethodException missingPublic) {
+                java.lang.reflect.Method parser = InputConstants.class.getDeclaredMethod("getKey", String.class);
+                parser.setAccessible(true);
+                key = parser.invoke(null, keyName);
+            }
+            if (!(key instanceof InputConstants.Key parsed)) {
+                PvpLog.info("keybinds: parser returned no key for " + keyName);
+                return false;
+            }
+            return setKey(e, parsed);
         } catch (ReflectiveOperationException | RuntimeException x) {
             PvpLog.info("keybinds: cannot read key name \"" + keyName + "\" for " + e.id + ": " + x);
             return false;
@@ -164,11 +189,57 @@ final class KeyBinds {
     /** After changing any mapping: rebuild the game's key lookup table and write options.txt so the change survives a restart. Returns false if saving failed. */
     static boolean commit(Minecraft mc) {
         boolean ok = true;
-        try { KeyMapping.class.getMethod("resetMapping").invoke(null); }
+        try { invokeStaticCompat(KeyMapping.class, "resetMapping"); }
         catch (ReflectiveOperationException | RuntimeException x) { ok = false; PvpLog.info("keybinds: KeyMapping.resetMapping() failed: " + x); }
-        try { Reflect.invoke(mc.options, "save"); }
+        try { invokeCompat(mc.options, "save"); }
         catch (ReflectiveOperationException | RuntimeException x) { ok = false; PvpLog.info("keybinds: options.save() failed: " + x); }
         return ok;
+    }
+
+    /** Invoke a Minecraft method even if the current mappings expose it as non-public. */
+    private static Object invokeCompat(Object target, String name, Object... args) throws ReflectiveOperationException {
+        Class<?> type = target.getClass();
+        while (type != null) {
+            for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                if (!method.getName().equals(name) || method.getParameterCount() != args.length) continue;
+                if (!compatible(method.getParameterTypes(), args)) continue;
+                method.setAccessible(true);
+                return method.invoke(target, args);
+            }
+            type = type.getSuperclass();
+        }
+        throw new NoSuchMethodException(target.getClass().getName() + "." + name);
+    }
+
+    private static Object invokeCompat(Object target, String name, Class<?> parameter, Object arg)
+            throws ReflectiveOperationException {
+        java.lang.reflect.Method method = KeyMapping.class.getDeclaredMethod(name, parameter);
+        method.setAccessible(true);
+        return method.invoke(target, arg);
+    }
+
+    private static Object invokeStaticCompat(Class<?> owner, String name) throws ReflectiveOperationException {
+        java.lang.reflect.Method method = owner.getDeclaredMethod(name);
+        method.setAccessible(true);
+        return method.invoke(null);
+    }
+
+    private static boolean compatible(Class<?>[] parameters, Object[] args) {
+        if (parameters.length != args.length) return false;
+        for (int i = 0; i < parameters.length; i++) {
+            if (args[i] == null) { if (parameters[i].isPrimitive()) return false; }
+            else if (!wrap(parameters[i]).isAssignableFrom(args[i].getClass())) return false;
+        }
+        return true;
+    }
+
+    private static Class<?> wrap(Class<?> c) {
+        if (c == int.class) return Integer.class;
+        if (c == boolean.class) return Boolean.class;
+        if (c == long.class) return Long.class;
+        if (c == float.class) return Float.class;
+        if (c == double.class) return Double.class;
+        return c;
     }
 
     static boolean reset(Minecraft mc, Entry e) { boolean ok = setKeyboardKey(e, e.defaultKey); return commit(mc) && ok; }
@@ -200,8 +271,11 @@ final class KeyBinds {
         if (keys == null) keys = store.userKeys(next);
         if (keys == null) return "preset " + next + " is missing";
         int failed = apply(mc, keys);
-        store.setActive(next);
-        return "preset: " + next + (failed > 0 ? " (" + failed + " problem(s), see the log)" : "");
+        if (failed == 0) {
+            String error = store.setActive(next);
+            if (error != null) return "preset " + next + " could not be saved: " + error;
+        }
+        return failed > 0 ? "preset " + next + " failed to apply (" + failed + " problem(s), see the log)" : "preset: " + next;
     }
 
     // ------------------------------------------------------------------ conflicts
